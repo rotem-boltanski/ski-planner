@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    {"id": "base", "name": "Base", "elevation": 1000},
+    {"id": "mid", "name": "Mid Station", "elevation": 1400},
+    {"id": "restaurant", "name": "Restaurant", "elevation": 1500},
+    {"id": "top", "name": "Summit", "elevation": 2000},
+    {"id": "ridge", "name": "Ridge", "elevation": 1800},
+    {"id": "lake", "name": "Lake", "elevation": 1600},
+    {"id": "cliff", "name": "Cliff", "elevation": 1700}
+  ],
+  "edges": [
+    {"from": "base", "to": "mid", "type": "lift", "lift_type": "gondola", "difficulty": null, "minutes": 8, "status": "open"},
+    {"from": "mid", "to": "top", "type": "lift", "lift_type": "chair", "difficulty": null, "minutes": 6, "status": "open"},
+    {"from": "lake", "to": "ridge", "type": "lift", "lift_type": "drag", "difficulty": null, "minutes": 5, "status": "open"},
+    {"from": "top", "to": "mid", "type": "run", "lift_type": null, "difficulty": "red", "minutes": 5, "status": "open"},
+    {"from": "top", "to": "ridge", "type": "run", "lift_type": null, "difficulty": "blue", "minutes": 4, "status": "open"},
+    {"from": "ridge", "to": "lake", "type": "run", "lift_type": null, "difficulty": "blue", "minutes": 6, "status": "open"},
+    {"from": "lake", "to": "mid", "type": "run", "lift_type": null, "difficulty": "green", "minutes": 7, "status": "open"},
+    {"from": "mid", "to": "base", "type": "run", "lift_type": null, "difficulty": "blue", "minutes": 6, "status": "open"},
+    {"from": "mid", "to": "restaurant", "type": "run", "lift_type": null, "difficulty": "green", "minutes": 3, "status": "open"},
+    {"from": "restaurant", "to": "base", "type": "run", "lift_type": null, "difficulty": "green", "minutes": 5, "status": "open"},
+    {"from": "ridge", "to": "cliff", "type": "run", "lift_type": null, "difficulty": "black", "minutes": 4, "status": "unknown"},
+    {"from": "restaurant", "to": "ridge", "type": "lift", "lift_type": "platter", "difficulty": null, "minutes": 5, "status": "closed"}
+  ]
+}
