@@ -1,0 +1,34 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Databases and data caches
+*.db
+*.sqlite
+*.sqlite3
+data/raw/
+data/cache/
+.cache/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.expo/
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
