@@ -18,6 +18,7 @@ in Python, so it cannot be a field name).
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 
 VALID_EDGE_TYPES = {"lift", "run"}
 VALID_STATUSES = {"open", "closed", "unknown"}
@@ -63,4 +64,48 @@ def load_graph(path: str | Path) -> Graph:
       points to an unknown node, an invalid status or edge type, or
       non-positive minutes all raise GraphFormatError.
     """
-    raise NotImplementedError("load_graph is not implemented yet")
+    with open(path) as f:
+        try:
+            raw = json.load(f)
+        except json.JSONDecodeError as e:
+            raise GraphFormatError(f"invalid JSON: {e}") from e
+
+    try:
+        nodes = {}
+        for n in raw["nodes"]:
+            if n["id"] in nodes:
+                raise GraphFormatError(f"duplicate node id: {n['id']}")
+            nodes[n["id"]] = Node(
+                id=n["id"],
+                name=n["name"],
+                elevation=n["elevation"],
+            )
+
+        edges = []
+        for e in raw["edges"]:
+            if e["from"] not in nodes or e["to"] not in nodes:
+                raise GraphFormatError(
+                    f"edge {e['from']} -> {e['to']} uses an unknown node"
+                )
+            if e["type"] not in VALID_EDGE_TYPES:
+                raise GraphFormatError(f"invalid edge type: {e['type']}")
+            if e["status"] not in VALID_STATUSES:
+                raise GraphFormatError(f"invalid status: {e['status']}")
+            if e["minutes"] <= 0:
+                raise GraphFormatError("minutes must be positive")
+
+            edges.append(
+                Edge(
+                    source=e["from"],
+                    target=e["to"],
+                    type=e["type"],
+                    difficulty=e.get("difficulty"),
+                    minutes=e["minutes"],
+                    status=e["status"],
+                    lift_type=e.get("lift_type"),
+                )
+            )
+    except KeyError as e:
+        raise GraphFormatError(f"missing required field: {e}") from e
+
+    return Graph(nodes=nodes, edges=edges)
