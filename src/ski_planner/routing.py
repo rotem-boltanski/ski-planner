@@ -3,8 +3,16 @@
 import heapq
 
 from ski_planner.cost import edge_cost
-from ski_planner.graph import Graph
+from ski_planner.graph import Edge, Graph
 from ski_planner.profile import Profile
+
+
+def build_outgoing(graph: Graph) -> dict[str, list[Edge]]:
+    """Map every node id to the list of edges that start at that node."""
+    outgoing: dict[str, list[Edge]] = {node_id: [] for node_id in graph.nodes}
+    for edge in graph.edges:
+        outgoing[edge.source].append(edge)
+    return outgoing
 
 
 def shortest_path(
@@ -30,6 +38,8 @@ def shortest_path(
     if start == goal:
         return 0, [start]
 
+    outgoing = build_outgoing(graph)
+
     dist = {start: 0}      # shortest time found so far, per node
     prev = {}              # node -> the node we came from
     heap = [(0, start)]    # (time, node): the nodes we still need to handle
@@ -42,10 +52,7 @@ def shortest_path(
             continue
         done.add(node)
 
-        for edge in graph.edges:
-            if edge.source != node:
-                continue
-
+        for edge in outgoing[node]:
             if profile is None:
                 if edge.status != "open":
                     continue
