@@ -2,14 +2,25 @@
 
 import heapq
 
+from ski_planner.cost import edge_cost
 from ski_planner.graph import Graph
+from ski_planner.profile import Profile
 
 
-def shortest_path(graph: Graph, start: str, goal: str) -> tuple[float, list[str]] | None:
+def shortest_path(
+    graph: Graph,
+    start: str,
+    goal: str,
+    profile: Profile | None = None,
+) -> tuple[float, list[str]] | None:
     """Return (total_minutes, [node ids from start to goal]) or None if there is no route.
 
     Only edges whose status is "open" may be used. "closed" and "unknown" edges
     are ignored (we never assume an unknown edge is safe).
+
+    If a `profile` is given, the time of every edge is calculated for that skier
+    (see edge_cost), and edges the skier may not use are ignored.
+    Without a profile, the plain `minutes` of each edge are used.
 
     Raises ValueError if `start` or `goal` is not a node of the graph.
     """
@@ -34,9 +45,17 @@ def shortest_path(graph: Graph, start: str, goal: str) -> tuple[float, list[str]
         for edge in graph.edges:
             if edge.source != node:
                 continue
-            if edge.status != "open":
-                continue
-            new_time = time + edge.minutes
+
+            if profile is None:
+                if edge.status != "open":
+                    continue
+                cost = edge.minutes
+            else:
+                cost = edge_cost(edge, profile)
+                if cost is None:
+                    continue
+
+            new_time = time + cost
             if edge.target not in dist or new_time < dist[edge.target]:
                 dist[edge.target] = new_time
                 prev[edge.target] = node
