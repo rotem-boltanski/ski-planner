@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import json
 
-VALID_EDGE_TYPES = {"lift", "run"}
+VALID_EDGE_TYPES = {"lift", "run", "walk"}
 VALID_STATUSES = {"open", "closed", "unknown"}
 
 

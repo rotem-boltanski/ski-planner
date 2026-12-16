@@ -18,6 +18,10 @@ def edge_cost(edge: Edge, profile: Profile) -> float | None:
 
     minutes = edge.minutes
 
+    # Walks (short transfers): same time for everyone.
+    if edge.type == "walk":
+        return minutes
+
     # Lifts: same time for everyone, except snowboarders on drag lifts.
     if edge.type == "lift":
         if profile.discipline == Discipline.SNOWBOARD and edge.lift_type in DRAG_LIFT_TYPES:
