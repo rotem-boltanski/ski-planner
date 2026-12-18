@@ -1,13 +1,12 @@
 """Plan a ski day, and a whole trip, that covers new ground.
 
-A day is a chain: ride a lift, ski down to the bottom of ANY lift, ride that
-one, and so on. Each step picks the best (lift, way down) by value per minute.
-A minute on a run we have not skied yet is worth 1, a minute on a run we
-already skied is worth REPEAT_WEIGHT. When choosing the way, a run we already
-skied "feels" SEEN_PENALTY times longer, so the plan takes a new run whenever
-there is one. A step must bring at least MIN_NEW_MINUTES of new skiing,
-otherwise the day simply ends. Lifts are never part of a way between lifts:
-every ride is a step of its own.
+A day is a chain of steps. A step = (maybe some rides to get into position),
+ride the lift, ski down to the bottom of ANY lift. Each step is chosen by value
+per minute. A minute on a run we have not skied yet is worth 1, a minute on a
+run we already skied is worth REPEAT_WEIGHT. When choosing the way, a run we
+already skied "feels" SEEN_PENALTY times longer, so the plan takes a new run
+whenever there is one. A step must bring at least MIN_NEW_MINUTES of new
+skiing (counting the whole step), otherwise the day simply ends.
 """
 
 from dataclasses import dataclass
@@ -29,12 +28,17 @@ def run_key(edge: Edge) -> tuple:
 
 @dataclass(frozen=True)
 class Step:
-    lift: Edge
+    rides: tuple[Edge, ...]  # every lift taken in this step, in order
     end: str  # node where this step ends (bottom of the next lift)
-    ski_minutes: float  # runs skied (on the way to the lift and on the way down)
-    dead_minutes: float  # the lift ride and walks
+    ski_minutes: float  # runs skied in this step
+    dead_minutes: float  # lift rides and walks
     new_runs: int  # runs in this step that were not skied before
     new_minutes: float  # skiing time on those new runs
+
+    @property
+    def lift(self) -> Edge:
+        """The lift whose way down ends the step (the last ride)."""
+        return self.rides[-1]
 
     @property
     def total_minutes(self) -> float:
@@ -64,7 +68,7 @@ def plan_day(
     repeat_weight: float = REPEAT_WEIGHT,
     min_new_minutes: float = MIN_NEW_MINUTES,
 ) -> DayPlan:
-    """Greedy day: keep adding the best (lift, way down) that still fits."""
+    """Greedy day: keep adding the best step that still fits in the time left."""
     outgoing = build_outgoing(graph)
     lifts = [e for e in graph.edges if e.type == "lift" and edge_cost(e, profile) is not None]
     lift_bottoms = sorted({lift.source for lift in lifts})
@@ -73,10 +77,8 @@ def plan_day(
     remaining = minutes
     steps = []
 
-    def feel(edge):
-        """Weight used to CHOOSE a way: real minutes, seen runs feel longer, no lifts."""
-        if edge.type == "lift":
-            return None
+    def travel_weight(edge):
+        """Weight to CHOOSE the way to a lift: real minutes, seen runs feel longer."""
         cost = edge_cost(edge, profile)
         if cost is None:
             return None
@@ -84,14 +86,20 @@ def plan_day(
             return cost * SEEN_PENALTY
         return cost
 
+    def down_weight(edge):
+        """Same, but the way down after a lift never uses another lift."""
+        if edge.type == "lift":
+            return None
+        return travel_weight(edge)
+
     while True:
-        _, came_now = shortest_tree(graph, current, feel, outgoing)
+        _, came_now = shortest_tree(graph, current, travel_weight, outgoing)
         best = None
         for lift in lifts:
             to_lift = path_to(came_now, current, lift.source)
             if to_lift is None:
                 continue
-            _, came_down = shortest_tree(graph, lift.target, feel, outgoing)
+            _, came_down = shortest_tree(graph, lift.target, down_weight, outgoing)
             for end in lift_bottoms:
                 down = path_to(came_down, lift.target, end)
                 if down is None:
@@ -115,13 +123,14 @@ def plan_day(
                 )
                 score = gain / total
                 if best is None or score > best[0]:
-                    best = (score, lift, end, edges, total, len(new_edges), new_minutes)
+                    best = (score, end, edges, total, len(new_edges), new_minutes)
         if best is None:
             break
 
-        _, lift, end, edges, total, new_runs, new_minutes = best
+        _, end, edges, total, new_runs, new_minutes = best
         ski = sum(edge_cost(e, profile) for e in edges if e.type == "run")
-        steps.append(Step(lift, end, ski, total - ski, new_runs, new_minutes))
+        rides = tuple(e for e in edges if e.type == "lift")
+        steps.append(Step(rides, end, ski, total - ski, new_runs, new_minutes))
         seen.update(run_key(e) for e in edges if e.type == "run")
         remaining -= total
         current = end

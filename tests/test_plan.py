@@ -24,6 +24,11 @@ def make_graph(edges):
     return Graph(nodes=nodes, edges=edges)
 
 
+def rides_of(plan):
+    """Every lift ride of the plan, in order."""
+    return [ride for step in plan.steps for ride in step.rides]
+
+
 LONG_LIFT = lift("base", "top", 5)
 SHORT_LIFT = lift("base", "mid", 2)
 LONG_RUN = run("top", "base", 4)
@@ -33,7 +38,7 @@ GRAPH = make_graph([LONG_LIFT, LONG_RUN, SHORT_LIFT, SHORT_RUN])
 
 def test_day_moves_to_new_ground_instead_of_repeating():
     plan = plan_day(GRAPH, PROFILE, "base", 18)
-    assert [step.lift for step in plan.steps] == [SHORT_LIFT, LONG_LIFT]
+    assert rides_of(plan) == [SHORT_LIFT, LONG_LIFT]
 
 
 def test_runs_already_skied_are_skipped_first():
@@ -76,8 +81,8 @@ def test_day_stays_empty_when_nothing_new_is_left():
     assert plan.steps == ()
 
 
-def test_day_is_a_chain_down_to_another_lift_bottom():
-    # a -lift-> b, run b->c, c -lift-> d, run d->c: no way back to a, but a good chain
+def test_a_step_may_ride_a_lift_just_to_get_into_position():
+    # a -lift-> b, run b->c, c -lift-> d, run d->c: no way back to a
     first = lift("a", "b", 5)
     second = lift("c", "d", 4)
     graph = Graph(
@@ -90,6 +95,6 @@ def test_day_is_a_chain_down_to_another_lift_bottom():
         edges=[first, run("b", "c", 3), second, run("d", "c", 3)],
     )
     plan = plan_day(graph, PROFILE, "a", 20)
-    assert [step.lift for step in plan.steps] == [first, second]
-    assert [step.end for step in plan.steps] == ["c", "c"]
+    assert rides_of(plan) == [first, second]
+    assert plan.steps[-1].end == "c"
     assert plan.ski_minutes == pytest.approx(6)
