@@ -1,0 +1,70 @@
+import pytest
+
+from ski_planner.graph import Edge, Graph, Node
+from ski_planner.plan import plan_day, plan_trip, run_key
+from ski_planner.profile import Discipline, Profile
+
+PROFILE = Profile(Discipline.SKI, 3)
+
+
+def lift(source, target, minutes):
+    return Edge(source, target, "lift", None, minutes, "open", "chair_lift")
+
+
+def run(source, target, minutes, difficulty="blue"):
+    return Edge(source, target, "run", difficulty, minutes, "open")
+
+
+def make_graph(edges):
+    nodes = {
+        "base": Node("base", "Base", 1000),
+        "top": Node("top", "Top", 1500),
+        "mid": Node("mid", "Mid", 1200),
+    }
+    return Graph(nodes=nodes, edges=edges)
+
+
+LONG_LIFT = lift("base", "top", 5)
+SHORT_LIFT = lift("base", "mid", 2)
+LONG_RUN = run("top", "base", 4)
+SHORT_RUN = run("mid", "base", 6)
+GRAPH = make_graph([LONG_LIFT, LONG_RUN, SHORT_LIFT, SHORT_RUN])
+
+
+def test_day_moves_to_new_ground_instead_of_repeating():
+    plan = plan_day(GRAPH, PROFILE, "base", 18)
+    assert [step.lift for step in plan.steps] == [SHORT_LIFT, LONG_LIFT]
+
+
+def test_runs_already_skied_are_skipped_first():
+    seen = frozenset({run_key(SHORT_RUN)})
+    plan = plan_day(GRAPH, PROFILE, "base", 9, seen=seen)
+    assert plan.steps[0].lift == LONG_LIFT
+
+
+def test_nothing_fits_gives_an_empty_plan():
+    plan = plan_day(GRAPH, PROFILE, "base", 3)
+    assert plan.steps == ()
+    assert plan.ski_minutes == 0
+
+
+def test_plan_reports_ski_and_dead_minutes():
+    plan = plan_day(GRAPH, PROFILE, "base", 8)
+    assert plan.ski_minutes == pytest.approx(6)
+    assert plan.dead_minutes == pytest.approx(2)
+    assert plan.steps[0].new_runs == 1
+
+
+def test_trip_covers_new_runs_each_day():
+    plans = plan_trip(GRAPH, PROFILE, "base", days=2, minutes_per_day=9)
+    first, second = (plan.steps[0].lift for plan in plans)
+    assert [first, second] == [SHORT_LIFT, LONG_LIFT]
+
+
+def test_second_day_takes_the_other_run_from_the_same_top():
+    fast = run("top", "base", 4)
+    slow = run("top", "base", 5, "green")
+    graph = make_graph([LONG_LIFT, fast, slow])
+    plans = plan_trip(graph, PROFILE, "base", days=2, minutes_per_day=10)
+    assert plans[0].seen == frozenset({run_key(fast)})
+    assert plans[1].seen == frozenset({run_key(fast), run_key(slow)})

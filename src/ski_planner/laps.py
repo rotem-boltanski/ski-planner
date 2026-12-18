@@ -18,6 +18,7 @@ class Lap:
     ski_minutes: float
     dead_minutes: float
     nodes: tuple[str, ...]  # the way down, from the lift top to the lift bottom
+    way_down: tuple[tuple[float, Edge], ...] = ()  # (minutes for this skier, edge)
 
     @property
     def total_minutes(self) -> float:
@@ -29,7 +30,25 @@ class Lap:
         return self.ski_minutes / self.total_minutes
 
 
-def lap_for_lift(graph: Graph, lift: Edge, profile: Profile) -> Lap | None:
+def cheapest_edges(graph: Graph, profile: Profile) -> dict:
+    """(source, target) -> (minutes for this skier, edge), usable edges only."""
+    cheapest = {}
+    for edge in graph.edges:
+        cost = edge_cost(edge, profile)
+        if cost is None:
+            continue
+        key = (edge.source, edge.target)
+        if key not in cheapest or cost < cheapest[key][0]:
+            cheapest[key] = (cost, edge)
+    return cheapest
+
+
+def edges_along(nodes, cheapest: dict) -> list[tuple[float, Edge]]:
+    """The (minutes, edge) pairs of a path given as a list of node ids."""
+    return [cheapest[(a, b)] for a, b in zip(nodes, nodes[1:])]
+
+
+def lap_for_lift(graph: Graph, lift: Edge, profile: Profile, cheapest: dict | None = None) -> Lap | None:
     """Best lap for this lift and skier, or None if the lap cannot be done."""
     lift_minutes = edge_cost(lift, profile)
     if lift_minutes is None:
@@ -39,33 +58,27 @@ def lap_for_lift(graph: Graph, lift: Edge, profile: Profile) -> Lap | None:
         return None
     _, nodes = result
 
-    # Cheapest usable edge for every pair of nodes (same choice Dijkstra made).
-    cheapest = {}
-    for edge in graph.edges:
-        cost = edge_cost(edge, profile)
-        if cost is None:
-            continue
-        key = (edge.source, edge.target)
-        if key not in cheapest or cost < cheapest[key][0]:
-            cheapest[key] = (cost, edge)
+    if cheapest is None:
+        cheapest = cheapest_edges(graph, profile)
+    way_down = edges_along(nodes, cheapest)
 
     ski_minutes = 0.0
     dead_minutes = lift_minutes
-    for a, b in zip(nodes, nodes[1:]):
-        cost, edge = cheapest[(a, b)]
+    for cost, edge in way_down:
         if edge.type == "run":
             ski_minutes += cost
         else:
             dead_minutes += cost  # walks (and any lift on the way) are dead time
-    return Lap(lift, ski_minutes, dead_minutes, tuple(nodes))
+    return Lap(lift, ski_minutes, dead_minutes, tuple(nodes), tuple(way_down))
 
 
 def all_laps(graph: Graph, profile: Profile) -> list[Lap]:
     """Every possible lap, the ones with the most skiing per minute first."""
+    cheapest = cheapest_edges(graph, profile)
     laps = []
     for edge in graph.edges:
         if edge.type == "lift":
-            lap = lap_for_lift(graph, edge, profile)
+            lap = lap_for_lift(graph, edge, profile, cheapest)
             if lap is not None:
                 laps.append(lap)
     return sorted(laps, key=lambda lap: lap.ski_ratio, reverse=True)
