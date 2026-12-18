@@ -68,3 +68,28 @@ def test_second_day_takes_the_other_run_from_the_same_top():
     plans = plan_trip(graph, PROFILE, "base", days=2, minutes_per_day=10)
     assert plans[0].seen == frozenset({run_key(fast)})
     assert plans[1].seen == frozenset({run_key(fast), run_key(slow)})
+
+
+def test_day_stays_empty_when_nothing_new_is_left():
+    everything = frozenset({run_key(LONG_RUN), run_key(SHORT_RUN)})
+    plan = plan_day(GRAPH, PROFILE, "base", 100, seen=everything)
+    assert plan.steps == ()
+
+
+def test_day_is_a_chain_down_to_another_lift_bottom():
+    # a -lift-> b, run b->c, c -lift-> d, run d->c: no way back to a, but a good chain
+    first = lift("a", "b", 5)
+    second = lift("c", "d", 4)
+    graph = Graph(
+        nodes={
+            "a": Node("a", "A", 1000),
+            "b": Node("b", "B", 1500),
+            "c": Node("c", "C", 1200),
+            "d": Node("d", "D", 1700),
+        },
+        edges=[first, run("b", "c", 3), second, run("d", "c", 3)],
+    )
+    plan = plan_day(graph, PROFILE, "a", 20)
+    assert [step.lift for step in plan.steps] == [first, second]
+    assert [step.end for step in plan.steps] == ["c", "c"]
+    assert plan.ski_minutes == pytest.approx(6)

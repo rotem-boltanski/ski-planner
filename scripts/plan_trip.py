@@ -5,6 +5,7 @@ Usage (from the project folder):
 Arguments: GRAPH, START text, LEVEL (1-5), ski|snowboard, DAYS, MINUTES per day.
 Start = the lowest node whose name contains START (the valley station).
 Planning mode: every lift and run is assumed open (see ski_planner.status).
+Coverage is measured in skiing minutes, so tiny connector runs do not inflate it.
 """
 
 import sys
@@ -26,18 +27,36 @@ def main(path, start_text, level, discipline, days, minutes):
         sys.exit("no node with that name")
     start = min(starts, key=lambda n: n.elevation)
 
+    run_minutes = {
+        run_key(e): edge_cost(e, profile)
+        for e in graph.edges
+        if e.type == "run" and edge_cost(e, profile) is not None
+    }
+    total_minutes = sum(run_minutes.values())
+
     plans = plan_trip(graph, profile, start.id, int(days), float(minutes))
     print(PLANNING_NOTE)
     print(f"start: {start.name} ({start.elevation:.0f} m)")
-    total_runs = len({run_key(e) for e in graph.edges if e.type == "run" and edge_cost(e, profile) is not None})
     for number, plan in enumerate(plans, start=1):
-        new = sum(step.new_runs for step in plan.steps)
-        print(f"\nDay {number}: {len(plan.steps)} lifts, ski {plan.ski_minutes:.0f} min, dead {plan.dead_minutes:.0f} min, {new} new runs")
+        new_runs = sum(step.new_runs for step in plan.steps)
+        new_minutes = sum(step.new_minutes for step in plan.steps)
+        print(
+            f"\nDay {number}: {len(plan.steps)} lifts, ski {plan.ski_minutes:.0f} min, "
+            f"dead {plan.dead_minutes:.0f} min, {new_runs} new runs ({new_minutes:.0f} min)"
+        )
+        if not plan.steps:
+            print("  nothing new worth the trip: pick your favourites")
         for step in plan.steps:
             bottom = graph.nodes[step.lift.source]
             top = graph.nodes[step.lift.target]
-            print(f"  {bottom.name[:24]:24} {bottom.elevation:5.0f} -> {top.elevation:5.0f} m  ski {step.ski_minutes:4.1f}  dead {step.dead_minutes:4.1f}  new {step.new_runs}")
-        print(f"  runs covered so far: {len(plan.seen)} of {total_runs}")
+            end = graph.nodes[step.end]
+            print(
+                f"  {bottom.name[:22]:22} {bottom.elevation:5.0f} -> {top.elevation:5.0f} m"
+                f"  then down to {end.name[:20]:20} {end.elevation:5.0f} m"
+                f"  ski {step.ski_minutes:4.1f}  dead {step.dead_minutes:4.1f}  new {step.new_runs}"
+            )
+        covered = sum(run_minutes[k] for k in plan.seen if k in run_minutes)
+        print(f"  covered so far: {covered / total_minutes:.0%} of all skiing time ({len(plan.seen)} runs)")
 
 
 if __name__ == "__main__":

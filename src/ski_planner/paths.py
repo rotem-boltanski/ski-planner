@@ -1,4 +1,4 @@
-"""Cheapest path made of EDGES (not just nodes), with a custom weight.
+"""Cheapest paths made of EDGES (not just nodes), with a custom weight.
 
 We need edges because two different runs can join the same two nodes.
 """
@@ -18,24 +18,20 @@ def build_outgoing(graph: Graph) -> dict[str, list[Edge]]:
     return outgoing
 
 
-def cheapest_path(graph, start, goal, weight, outgoing=None):
-    """Return (total weight, [edges]) or None.
+def shortest_tree(graph, start, weight, outgoing=None):
+    """Dijkstra from start to every node.
 
     weight(edge) returns a number, or None when the edge cannot be used.
+    Returns (best weight per node, edge used to arrive at each node).
     """
-    if start == goal:
-        return 0.0, []
     if outgoing is None:
         outgoing = build_outgoing(graph)
-
     best = {start: 0.0}
-    came_by = {}  # node -> the edge we used to arrive there
+    came_by = {}
     tie = count()  # avoids comparing nodes when two weights are equal
     heap = [(0.0, next(tie), start)]
     while heap:
         total, _, node = heapq.heappop(heap)
-        if node == goal:
-            break
         if total > best.get(node, float("inf")):
             continue
         for edge in outgoing.get(node, []):
@@ -47,7 +43,13 @@ def cheapest_path(graph, start, goal, weight, outgoing=None):
                 best[edge.target] = new_total
                 came_by[edge.target] = edge
                 heapq.heappush(heap, (new_total, next(tie), edge.target))
+    return best, came_by
 
+
+def path_to(came_by, start, goal):
+    """The edges from start to goal using a tree from shortest_tree, or None."""
+    if start == goal:
+        return []
     if goal not in came_by:
         return None
     path = []
@@ -57,4 +59,13 @@ def cheapest_path(graph, start, goal, weight, outgoing=None):
         path.append(edge)
         node = edge.source
     path.reverse()
+    return path
+
+
+def cheapest_path(graph, start, goal, weight, outgoing=None):
+    """Return (total weight, [edges]) or None."""
+    best, came_by = shortest_tree(graph, start, weight, outgoing)
+    path = path_to(came_by, start, goal)
+    if path is None:
+        return None
     return best[goal], path
