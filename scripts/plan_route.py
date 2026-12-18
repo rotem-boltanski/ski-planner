@@ -1,24 +1,25 @@
-"""Plan one route with the REAL status rules, and show what blocks it.
+"""Plan one route for a given DAY, using the status rule from ski_planner.status.
 
 Usage (from the project folder):
-    PYTHONPATH=src python scripts/plan_route.py data/avoriaz_graph.json "Prodains Express" "Lindarets" 3 ski now
-    PYTHONPATH=src python scripts/plan_route.py data/avoriaz_graph.json "Prodains Express" "Lindarets" 3 ski future
+    PYTHONPATH=src python scripts/plan_route.py data/avoriaz_graph.json "Prodains Express" "Lindarets" 3 ski today
+    PYTHONPATH=src python scripts/plan_route.py data/avoriaz_graph.json "Prodains Express" "Lindarets" 3 ski 2027-02-22
 
-Arguments after the graph: START text, GOAL text, level (1-5), ski|snowboard, now|future.
-- now:    only edges with status "open" are used (unknown and closed are refused).
-- future: planning mode, every edge is assumed open (a normal day). The answer says so.
-If there is no route "now", we also look for a route assuming everything is open and list which of
-its edges are not open today (these are what blocks you).
+Arguments after the graph: START text, GOAL text, level (1-5), ski|snowboard, today|YYYY-MM-DD.
+- today:      only edges with status "open" are used (unknown and closed are refused).
+- a later day: planning mode, every edge is assumed open (a normal day). The answer says so.
+If there is no route today, we also look for a route assuming everything is open and list
+which of its edges are not open today (these are what blocks you).
 """
 
 import sys
 from collections import defaultdict
-from dataclasses import replace
+from datetime import date
 
 from ski_planner.cost import edge_cost
 from ski_planner.graph import load_graph
 from ski_planner.profile import Discipline, Profile
 from ski_planner.routing import shortest_path
+from ski_planner.status import PLANNING_NOTE, edge_for_day
 
 
 def best_route(graph, starts, goals, profile):
@@ -50,7 +51,10 @@ def print_route(graph, route, profile, real_status):
     return blockers
 
 
-def main(path, start_text, goal_text, level, discipline, mode):
+def main(path, start_text, goal_text, level, discipline, day_text):
+    today = date.today()
+    day = today if day_text == "today" else date.fromisoformat(day_text)
+
     graph = load_graph(path)
     real_status = {(e.source, e.target, e.type, e.lift_type, e.difficulty): e.status for e in graph.edges}
     profile = Profile(Discipline(discipline), int(level))
@@ -59,30 +63,33 @@ def main(path, start_text, goal_text, level, discipline, mode):
     if not starts or not goals:
         sys.exit("no node with that name")
 
-    if mode == "now":
+    # The one place that decides which status to use on this day.
+    graph.edges = [edge_for_day(e, day, today) for e in graph.edges]
+
+    if day == today:
         route = best_route(graph, starts, goals, profile)
         if route is not None:
             print_route(graph, route, profile, real_status)
             return
         print("NO ROUTE with the current status (only open edges are used).")
+        graph.edges = [edge_for_day(e, date.max, today) for e in graph.edges]  # assume open
     else:
-        print("PLANNING MODE: every edge is assumed open (a normal day). Check the real status on the day.")
+        print(PLANNING_NOTE)
 
-    graph.edges = [replace(e, status="open") for e in graph.edges]
     route = best_route(graph, starts, goals, profile)
     if route is None:
         print("No route even if everything were open: the graph has no path (see check_area.py).")
         return
-    if mode == "now":
+    if day == today:
         print("\nIf everything were open there would be this route:")
     blockers = print_route(graph, route, profile, real_status)
-    if blockers:
+    if day == today and blockers:
         print(f"\nsteps that are NOT open today ({len(blockers)}):")
         for b in blockers:
             print(f"  {b}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 7 or sys.argv[6] not in ("now", "future"):
-        sys.exit('usage: python scripts/plan_route.py GRAPH_JSON "START" "GOAL" LEVEL ski|snowboard now|future')
+    if len(sys.argv) != 7:
+        sys.exit('usage: python scripts/plan_route.py GRAPH_JSON "START" "GOAL" LEVEL ski|snowboard today|YYYY-MM-DD')
     main(*sys.argv[1:])
