@@ -33,3 +33,8 @@ npm-debug.log*
 .idea/
 .vscode/
 *.sb-*
+data/*_graph.json
+data/*_graph.svg
+data/*_lifts.geojson
+data/*_lifts.json
+data/*_runs.geojson
