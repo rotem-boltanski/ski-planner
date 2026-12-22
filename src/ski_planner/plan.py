@@ -7,9 +7,11 @@ run we already skied is worth REPEAT_WEIGHT. When choosing the way, a run we
 already skied "feels" SEEN_PENALTY times longer, so the plan takes a new run
 whenever there is one. A step must bring at least MIN_NEW_MINUTES of new
 skiing (counting the whole step), otherwise the day simply ends.
+If `home` is given, a step is only allowed when we can still get back home
+(by ski, walk or lift) in the time that is left.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ski_planner.cost import edge_cost
 from ski_planner.graph import Edge, Graph
@@ -34,6 +36,7 @@ class Step:
     dead_minutes: float  # lift rides and walks
     new_runs: int  # runs in this step that were not skied before
     new_minutes: float  # skiing time on those new runs
+    edges: tuple[Edge, ...] = ()  # every edge of the step, in order (used by the map)
 
     @property
     def lift(self) -> Edge:
@@ -49,6 +52,7 @@ class Step:
 class DayPlan:
     steps: tuple[Step, ...]
     seen: frozenset  # every run skied so far (this day and the days before)
+    home_minutes: float = 0.0  # time to get back home after the last step
 
     @property
     def ski_minutes(self) -> float:
@@ -67,6 +71,7 @@ def plan_day(
     seen: frozenset = frozenset(),
     repeat_weight: float = REPEAT_WEIGHT,
     min_new_minutes: float = MIN_NEW_MINUTES,
+    home: str | None = None,
 ) -> DayPlan:
     """Greedy day: keep adding the best step that still fits in the time left."""
     outgoing = build_outgoing(graph)
@@ -76,6 +81,12 @@ def plan_day(
     current = start
     remaining = minutes
     steps = []
+
+    # Minutes from every node to home: Dijkstra on the reversed graph.
+    back = None
+    if home is not None:
+        reverse = Graph(graph.nodes, [replace(e, source=e.target, target=e.source) for e in graph.edges])
+        back, _ = shortest_tree(reverse, home, lambda e: edge_cost(e, profile))
 
     def travel_weight(edge):
         """Weight to CHOOSE the way to a lift: real minutes, seen runs feel longer."""
@@ -108,6 +119,8 @@ def plan_day(
                 total = sum(edge_cost(e, profile) for e in edges)
                 if total > remaining:
                     continue
+                if back is not None and (end not in back or total + back[end] > remaining):
+                    continue  # we could not get home in time
                 new_edges = {
                     run_key(e): edge_cost(e, profile)
                     for e in edges
@@ -130,12 +143,13 @@ def plan_day(
         _, end, edges, total, new_runs, new_minutes = best
         ski = sum(edge_cost(e, profile) for e in edges if e.type == "run")
         rides = tuple(e for e in edges if e.type == "lift")
-        steps.append(Step(rides, end, ski, total - ski, new_runs, new_minutes))
+        steps.append(Step(rides, end, ski, total - ski, new_runs, new_minutes, tuple(edges)))
         seen.update(run_key(e) for e in edges if e.type == "run")
         remaining -= total
         current = end
 
-    return DayPlan(tuple(steps), frozenset(seen))
+    home_minutes = back.get(current, 0.0) if back is not None else 0.0
+    return DayPlan(tuple(steps), frozenset(seen), home_minutes)
 
 
 def plan_trip(
@@ -146,12 +160,15 @@ def plan_trip(
     minutes_per_day: float,
     repeat_weight: float = REPEAT_WEIGHT,
     min_new_minutes: float = MIN_NEW_MINUTES,
+    return_home: bool = True,
+    end: str | None = None,
 ) -> list[DayPlan]:
-    """Several days in a row; each day remembers what the days before skied."""
+    """Several days in a row; each day starts at `start` and ends at `end` (default: `start`)."""
+    home = end if end is not None else (start if return_home else None)
     seen = frozenset()
     plans = []
     for _ in range(days):
-        plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes)
+        plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes, home)
         plans.append(plan)
         seen = plan.seen
     return plans

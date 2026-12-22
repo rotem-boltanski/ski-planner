@@ -209,7 +209,11 @@ def main(
             skipped["lift: both ends same node"] += 1
             continue
         speed = SPEED_M_PER_S.get(p.get("liftType"), DEFAULT_SPEED)
+        if p.get("liftType") == "chair_lift" and (p.get("capacity") or 0) >= 2000:
+            speed = 5.0  # chairs that carry 2000+ people an hour are detachable (fast)
         minutes = round(length_m(bottom, top) / speed / 60 + BOARDING_MINUTES, 1)
+        if p.get("duration"):  # ride time in seconds, when OpenStreetMap has it
+            minutes = round(p["duration"] / 60 + BOARDING_MINUTES, 1)
         lift_state = lift_status_from(radar, p.get("name"), bottom[2], top[2]) if radar else None
         matched["lifts from LiftRadar" if lift_state else "lifts without status"] += 1
         edges.append({"from": a, "to": b, "type": "lift", "lift_type": p.get("liftType"),

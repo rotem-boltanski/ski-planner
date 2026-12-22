@@ -98,3 +98,34 @@ def test_a_step_may_ride_a_lift_just_to_get_into_position():
     assert rides_of(plan) == [first, second]
     assert plan.steps[-1].end == "c"
     assert plan.ski_minutes == pytest.approx(6)
+
+
+def test_a_step_is_refused_when_there_is_no_way_back_home():
+    first = lift("a", "b", 5)
+    second = lift("c", "d", 4)
+    graph = Graph(
+        nodes={
+            "a": Node("a", "A", 1000),
+            "b": Node("b", "B", 1500),
+            "c": Node("c", "C", 1200),
+            "d": Node("d", "D", 1700),
+        },
+        edges=[first, run("b", "c", 3), second, run("d", "c", 3)],
+    )
+    assert plan_day(graph, PROFILE, "a", 20).steps != ()
+    assert plan_day(graph, PROFILE, "a", 20, home="a").steps == ()
+
+
+def test_a_day_can_end_somewhere_else():
+    graph = Graph(
+        nodes={
+            "a": Node("a", "A", 1000),
+            "b": Node("b", "B", 1500),
+            "c": Node("c", "C", 1200),
+            "d": Node("d", "D", 1700),
+        },
+        edges=[lift("a", "b", 5), run("b", "c", 3), lift("c", "d", 4), run("d", "c", 3)],
+    )
+    plans = plan_trip(graph, PROFILE, "a", 1, 20, end="c")
+    assert plans[0].steps != ()
+    assert plans[0].home_minutes == 0.0
