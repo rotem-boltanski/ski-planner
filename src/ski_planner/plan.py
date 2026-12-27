@@ -1,0 +1,174 @@
+"""Plan a ski day, and a whole trip, that covers new ground.
+
+A day is a chain of steps. A step = (maybe some rides to get into position),
+ride the lift, ski down to the bottom of ANY lift. Each step is chosen by value
+per minute. A minute on a run we have not skied yet is worth 1, a minute on a
+run we already skied is worth REPEAT_WEIGHT. When choosing the way, a run we
+already skied "feels" SEEN_PENALTY times longer, so the plan takes a new run
+whenever there is one. A step must bring at least MIN_NEW_MINUTES of new
+skiing (counting the whole step), otherwise the day simply ends.
+If `home` is given, a step is only allowed when we can still get back home
+(by ski, walk or lift) in the time that is left.
+"""
+
+from dataclasses import dataclass, replace
+
+from ski_planner.cost import edge_cost
+from ski_planner.graph import Edge, Graph
+from ski_planner.paths import build_outgoing, path_to, shortest_tree
+from ski_planner.profile import Profile
+
+REPEAT_WEIGHT = 0.2
+SEEN_PENALTY = 3.0
+MIN_NEW_MINUTES = 1.0
+
+
+def run_key(edge: Edge) -> tuple:
+    """Identity of a run, independent of its status."""
+    return (edge.source, edge.target, edge.type, edge.difficulty)
+
+
+@dataclass(frozen=True)
+class Step:
+    rides: tuple[Edge, ...]  # every lift taken in this step, in order
+    end: str  # node where this step ends (bottom of the next lift)
+    ski_minutes: float  # runs skied in this step
+    dead_minutes: float  # lift rides and walks
+    new_runs: int  # runs in this step that were not skied before
+    new_minutes: float  # skiing time on those new runs
+    edges: tuple[Edge, ...] = ()  # every edge of the step, in order (used by the map)
+
+    @property
+    def lift(self) -> Edge:
+        """The lift whose way down ends the step (the last ride)."""
+        return self.rides[-1]
+
+    @property
+    def total_minutes(self) -> float:
+        return self.ski_minutes + self.dead_minutes
+
+
+@dataclass(frozen=True)
+class DayPlan:
+    steps: tuple[Step, ...]
+    seen: frozenset  # every run skied so far (this day and the days before)
+    home_minutes: float = 0.0  # time to get back home after the last step
+
+    @property
+    def ski_minutes(self) -> float:
+        return sum(step.ski_minutes for step in self.steps)
+
+    @property
+    def dead_minutes(self) -> float:
+        return sum(step.dead_minutes for step in self.steps)
+
+
+def plan_day(
+    graph: Graph,
+    profile: Profile,
+    start: str,
+    minutes: float,
+    seen: frozenset = frozenset(),
+    repeat_weight: float = REPEAT_WEIGHT,
+    min_new_minutes: float = MIN_NEW_MINUTES,
+    home: str | None = None,
+) -> DayPlan:
+    """Greedy day: keep adding the best step that still fits in the time left."""
+    outgoing = build_outgoing(graph)
+    lifts = [e for e in graph.edges if e.type == "lift" and edge_cost(e, profile) is not None]
+    lift_bottoms = sorted({lift.source for lift in lifts})
+    seen = set(seen)
+    current = start
+    remaining = minutes
+    steps = []
+
+    # Minutes from every node to home: Dijkstra on the reversed graph.
+    back = None
+    if home is not None:
+        reverse = Graph(graph.nodes, [replace(e, source=e.target, target=e.source) for e in graph.edges])
+        back, _ = shortest_tree(reverse, home, lambda e: edge_cost(e, profile))
+
+    def travel_weight(edge):
+        """Weight to CHOOSE the way to a lift: real minutes, seen runs feel longer."""
+        cost = edge_cost(edge, profile)
+        if cost is None:
+            return None
+        if edge.type == "run" and run_key(edge) in seen:
+            return cost * SEEN_PENALTY
+        return cost
+
+    def down_weight(edge):
+        """Same, but the way down after a lift never uses another lift."""
+        if edge.type == "lift":
+            return None
+        return travel_weight(edge)
+
+    while True:
+        _, came_now = shortest_tree(graph, current, travel_weight, outgoing)
+        best = None
+        for lift in lifts:
+            to_lift = path_to(came_now, current, lift.source)
+            if to_lift is None:
+                continue
+            _, came_down = shortest_tree(graph, lift.target, down_weight, outgoing)
+            for end in lift_bottoms:
+                down = path_to(came_down, lift.target, end)
+                if down is None:
+                    continue
+                edges = to_lift + [lift] + down
+                total = sum(edge_cost(e, profile) for e in edges)
+                if total > remaining:
+                    continue
+                if back is not None and (end not in back or total + back[end] > remaining):
+                    continue  # we could not get home in time
+                new_edges = {
+                    run_key(e): edge_cost(e, profile)
+                    for e in edges
+                    if e.type == "run" and run_key(e) not in seen
+                }
+                new_minutes = sum(new_edges.values())
+                if new_minutes < min_new_minutes:
+                    continue
+                gain = sum(
+                    edge_cost(e, profile) * (repeat_weight if run_key(e) in seen else 1.0)
+                    for e in edges
+                    if e.type == "run"
+                )
+                score = gain / total
+                if best is None or score > best[0]:
+                    best = (score, end, edges, total, len(new_edges), new_minutes)
+        if best is None:
+            break
+
+        _, end, edges, total, new_runs, new_minutes = best
+        ski = sum(edge_cost(e, profile) for e in edges if e.type == "run")
+        rides = tuple(e for e in edges if e.type == "lift")
+        steps.append(Step(rides, end, ski, total - ski, new_runs, new_minutes, tuple(edges)))
+        seen.update(run_key(e) for e in edges if e.type == "run")
+        remaining -= total
+        current = end
+
+    home_minutes = back.get(current, 0.0) if back is not None else 0.0
+    return DayPlan(tuple(steps), frozenset(seen), home_minutes)
+
+
+def plan_trip(
+    graph: Graph,
+    profile: Profile,
+    start: str,
+    days: int,
+    minutes_per_day: float,
+    repeat_weight: float = REPEAT_WEIGHT,
+    min_new_minutes: float = MIN_NEW_MINUTES,
+    return_home: bool = True,
+    end: str | None = None,
+) -> list[DayPlan]:
+    """Several days in a row; each day starts at `start` and ends at `end` (default: `start`)."""
+    home = end if end is not None else (start if return_home else None)
+    seen = frozenset()
+    plans = []
+    for _ in range(days):
+        plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes, home)
+        plans.append(plan)
+        seen = plan.seen
+    return plans

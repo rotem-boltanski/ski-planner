@@ -32,3 +32,9 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+*.sb-*
+data/*_graph.json
+data/*_graph.svg
+data/*_lifts.geojson
+data/*_lifts.json
+data/*_runs.geojson
