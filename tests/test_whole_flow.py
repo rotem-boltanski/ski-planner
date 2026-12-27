@@ -56,12 +56,12 @@ def test_saved_runs_are_not_planned_again(client):
     assert second["days"][0]["steps"] == []
 
 
-@pytest.mark.parametrize("split", ["together", "morning", "day"])
+@pytest.mark.parametrize("split", ["together", "morning", "afternoon", "day", "hours"])
 def test_a_day_with_a_lesson_and_teams(client, split):
     dana, avi = _person(client, "Dana", 4), _person(client, "Avi", 2)
     lesson = {"kind": "lesson", "title": "Lesson", "member_ids": [avi], "dates": [DAY], "start": "10:30", "end": "12:00", "place_id": "mid"}
     settings = {"area": "flow", "date": DAY, "days": 1, "start_id": "base", "start_time": "09:00", "end_time": "16:00",
-                "lunch_minutes": 60, "lunch_time": "12:30", "split": split, "meet_id": "mid", "events": [lesson]}
+                "lunch_minutes": 60, "lunch_time": "12:30", "split": split, "split_start": "13:30", "split_end": "15:00", "meet_id": "mid", "events": [lesson]}
     trip = client.post("/groups", json={"name": "T", "settings": settings, "member_ids": [dana, avi]}).json()
     answer = client.get(f"/groups/{trip['id']}/schedule", params={"date": DAY, "days": 1})
     assert answer.status_code == 200

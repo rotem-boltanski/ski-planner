@@ -87,6 +87,35 @@ def test_split_until_lunch_then_together(planner):
     assert [c["level"] for c in planner] == [2, 4, 2]
 
 
+def test_split_after_lunch(planner):
+    day = plan([DANA, AVI], split="afternoon", meet_id="hut", lunch_minutes=60)["days"][0]
+    assert brief(day) == [("09:00", "12:30", "ski", [1, 2]), ("12:30", "13:30", "lunch", [1, 2]),
+                          ("13:30", "16:00", "ski", [1]), ("13:30", "16:00", "ski", [2])]
+    assert [(c["start_id"], c["end_id"]) for c in planner] == [("home", "hut"), ("hut", "home"), ("hut", "home")]
+
+
+def test_split_for_a_few_hours_parts_and_meets_at_the_same_place(planner):
+    day = plan([DANA, AVI], split="hours", split_start="10:00", split_end="12:00", meet_id="hut")["days"][0]
+    assert brief(day) == [("09:00", "10:00", "ski", [1, 2]), ("10:00", "12:00", "ski", [1]),
+                          ("10:00", "12:00", "ski", [2]), ("12:00", "16:00", "ski", [1, 2])]
+    assert [(c["start_id"], c["end_id"]) for c in planner] == [("home", "hut"), ("hut", "hut"), ("hut", "hut"), ("hut", "home")]
+    assert day["remarks"] == []
+
+
+def test_split_hours_never_leave_a_piece_too_short_to_ski():
+    day = plan([DANA, AVI], split="hours", split_start="09:30", split_end="12:00", meet_id="hut", lunch_minutes=60)["days"][0]
+    assert not any(b["kind"] == "free" for b in day["blocks"])
+    assert "from 09:00 to 12:30" in day["remarks"][0]
+    short = plan([DANA, AVI], split="hours", split_start="12:30", split_end="13:00", lunch_minutes=60)
+    assert short["split"] == "together" and "too short" in short["days"][0]["remarks"][0]
+
+
+def test_a_plan_right_after_the_split_comes_before_the_meeting_place(planner):
+    plan([DANA, AVI], split="hours", split_start="10:00", split_end="12:00", meet_id="hut", events=[event(start="12:00", end="14:00")])
+    avi = next(c for c in planner if c["level"] == 2 and c["start_time"] == "10:00")
+    assert (avi["end_id"], avi["end_time"]) == ("school", "11:50")
+
+
 def test_a_party_changes_only_the_next_morning():
     party = event(kind="party", title="Party", member_ids=[1], start="21:00", end="02:00", place_id=None, next_day_start="11:00")
     result = plan([DANA, AVI], days=2, events=[party])

@@ -10,7 +10,7 @@ different runs as possible. First **Avoriaz** (Portes du Soleil, France), then *
 
 - Profiles (level, ski or snowboard, notes) and trips (days, hours, lunch, start and end point, who is coming).
 - Remembers which runs each person has done, and prefers new ones.
-- Suggests splitting a group with different levels, and plans around lessons, booked tables and parties.
+- Suggests splitting a group with different levels (a few hours, the morning, the afternoon or all day), and plans around lessons, booked tables and parties.
 - Optional: AI (Claude) finds such plans in the notes. It only suggests. Code checks the answer and the user confirms it.
 - A phone-friendly web page with a map of every step.
 

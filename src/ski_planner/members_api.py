@@ -91,8 +91,10 @@ class TripSettings(BaseModel):
     lunch_time: str | None = Field(default=None, pattern=TIME)
     notes: str | None = Field(default=None, max_length=500)
     checked_notes: str | None = Field(default=None, max_length=32)  # which notes were already read
-    split: Literal["together", "morning", "day"] | None = None
-    meet_id: str | None = None  # where split teams meet for lunch
+    split: Literal["together", "morning", "afternoon", "day", "hours"] | None = None
+    split_start: str | None = Field(default=None, pattern=TIME)  # used when split is "hours"
+    split_end: str | None = Field(default=None, pattern=TIME)
+    meet_id: str | None = None  # where split teams part and meet again, and have lunch
     events: list[TripEvent] | None = Field(default=None, max_length=40)
 
 

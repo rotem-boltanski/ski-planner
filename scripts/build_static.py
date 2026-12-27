@@ -548,7 +548,14 @@ PAGE = r'''<!doctype html>
         <h2 id="split-title">Split the group?</h2>
         <p id="split-why"></p>
         <div id="split-options" class="options" role="radiogroup" aria-labelledby="split-title"></div>
-        <label class="field" id="meet-field"><span>Where to meet for lunch</span><select id="meet" class="input"></select></label>
+        <div id="split-hours" class="stack" hidden>
+          <div class="pair">
+            <label class="field"><span>Split from</span><input id="split-start" class="input" type="time"></label>
+            <label class="field"><span>Meet again at</span><input id="split-end" class="input" type="time"></label>
+          </div>
+          <p id="split-error" class="notice error" role="alert" hidden></p>
+        </div>
+        <label class="field" id="meet-field"><span id="meet-label">Where to meet</span><select id="meet" class="input"></select></label>
       </section>
       <section class="card stack" aria-labelledby="plans-title">
         <h2 id="plans-title">Fixed plans</h2>
@@ -990,7 +997,7 @@ PAGE = r'''<!doctype html>
         member_ids: people,
         settings: {
           // choices made on the trip page; stations of another resort mean nothing here
-          split: old.split, checked_notes: old.checked_notes, meet_id: sameArea ? old.meet_id : null,
+          split: old.split, split_start: old.split_start, split_end: old.split_end, checked_notes: old.checked_notes, meet_id: sameArea ? old.meet_id : null,
           events: (old.events || []).map((e) => (sameArea ? e : { ...e, place_id: null })),
           notes: $("trip_notes").value.trim() || null,
           area: $("area").value, date: $("date").value, days: Number($("days").value),
@@ -1104,23 +1111,52 @@ PAGE = r'''<!doctype html>
       $("split-why").replaceChildren("You ski at different levels. Together, everyone stays on ", LEVELS[first.level - 1].runs.toLowerCase(),
         ". In two teams: ", ...namesOf(first.member_ids), ` (${level(first)}), and `, ...namesOf(second.member_ids), ` (${level(second)}).`,
         alone ? " Someone would ski alone, so agree how to stay in touch." : "");
+      const noon = s.lunch_time || "12:30";
       const option = (value, title, detail) => {
         const input = document.createElement("input");
         input.type = "radio"; input.name = "split"; input.value = value;
         input.checked = (s.split || "together") === value;
         input.addEventListener("change", () => attempt(null, async () => {
-          await saveSettings({ split: value });
+          await saveSettings({ split: value, ...(value === "hours" && !s.split_start ? usualHours(s) : {}) });
           showTripAgain("split", value);
         }));
         return el("label", "option", input, el("span", "grow", el("strong", "", title), el("br"), el("span", "muted", detail)));
       };
       $("split-options").replaceChildren(
         option("together", "Stay together", "All day, at the lowest level"),
-        ...(s.lunch_minutes ? [option("morning", "Split until lunch", "Each team at its level, then lunch and the afternoon together")] : []),
+        option("hours", "Split for a few hours", "You choose when to split and when to meet again"),
+        option("morning", "Split in the morning", s.lunch_minutes ? "Each team at its level, then lunch and the afternoon together" : `Each team at its level until ${noon}, then together`),
+        option("afternoon", "Split in the afternoon", s.lunch_minutes ? "The morning and lunch together, then each team at its level" : `Together until ${noon}, then each team at its level`),
         option("day", "Split all day", s.lunch_minutes ? "Each team at its level, lunch together" : "Each team at its level"));
-      $("meet-field").hidden = !s.lunch_minutes || (s.split || "together") === "together";
+      const hours = s.split === "hours", split = s.split || "together";
+      $("split-hours").hidden = !hours;
+      $("split-start").value = s.split_start || "";
+      $("split-end").value = s.split_end || "";
+      $("split-error").hidden = true;
+      $("meet-label").textContent = hours ? "Where to split and meet again" : s.lunch_minutes ? "Where to meet for lunch" : split === "afternoon" ? "Where to split" : "Where to meet";
+      $("meet-field").hidden = split === "together" || (split === "day" && !s.lunch_minutes);
       $("meet").replaceChildren(...(starts ? starts.starts : []).map((x) => new Option(`${x.name} (${x.elevation_m} m)`, x.id)));
       $("meet").value = s.meet_id || s.start_id || (starts ? starts.default_id : "");
+    }
+
+    function usualHours(s) {     // one hour together first, then two hours in teams
+      const start = Math.min(minutesOf(s.start_time || "09:00") + 60, minutesOf(s.end_time || "16:00") - 120);
+      const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      const first = Math.max(start, minutesOf(s.start_time || "09:00"));
+      return { split_start: clock(first), split_end: clock(first + 120) };
+    }
+
+    async function saveSplitHours() {
+      const s = currentTrip.settings, start = $("split-start").value, end = $("split-end").value;
+      let problem = "";
+      if (!start || !end) problem = "Please fill in both times.";
+      else if (minutesOf(end) - minutesOf(start) < 60) problem = "Split for at least one hour.";
+      else if (start < (s.start_time || "09:00") || end > (s.end_time || "16:00")) {
+        problem = `Choose times inside your ski day, ${s.start_time || "09:00"} to ${s.end_time || "16:00"}.`;
+      }
+      $("split-error").textContent = problem;
+      $("split-error").hidden = !problem;
+      if (!problem) await saveSettings({ split_start: start, split_end: end });
     }
 
     async function showTripAgain(name, value) {   // redraw, and keep the keyboard on the same choice
@@ -1813,6 +1849,7 @@ PAGE = r'''<!doctype html>
       $("plan-add").addEventListener("click", () => attempt($("plan-add"), async () => { await getStarts(currentTrip.settings.area); askEvent(null); }));
       $("ev-kind").addEventListener("change", showLate);
       $("meet").addEventListener("change", () => attempt(null, () => saveSettings({ meet_id: $("meet").value })));
+      for (const id of ["split-start", "split-end"]) $(id).addEventListener("change", () => attempt(null, saveSplitHours));
       $("event-skip").addEventListener("click", () => closeEvent("skipped"));
       // Escape. The dialog may already be open again with the next question: then this is old news
       $("event-dialog").addEventListener("close", () => { if (!$("event-dialog").open) closeEvent("closed"); });

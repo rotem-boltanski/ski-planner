@@ -17,7 +17,7 @@ from ski_planner import service
 SHORTEST_SKI = 60  # minutes: the route planner needs at least this much
 ARRIVE_EARLY = 10  # minutes to spare before a fixed plan
 LUNCH_HOURS = (11 * 60, 15 * 60)  # a restaurant in these hours replaces the lunch break
-SPLITS = ("together", "morning", "day")
+SPLITS = ("together", "morning", "afternoon", "day", "hours")
 
 
 def minutes_of(clock: str) -> int:
@@ -70,6 +70,43 @@ class _Trip:
         self.teams = [set(t["member_ids"]) for t in suggest_teams(members)]
         if len(self.teams) < 2:
             self.split = "together"
+        self.parts, self.split_remark = self._parts_of_day()
+
+    def _parts_of_day(self) -> tuple[list[tuple], str | None]:
+        """The day as parts (start, end, split into teams?, where it ends), and a remark for the user."""
+        opens, closes, finish, meet = self.opens, self.closes, self.finish, self.meet
+        whole_day = [(opens, closes, self.split == "day", finish)]
+        if self.split in ("together", "day"):
+            return whole_day, None
+        if self.split == "hours":
+            start, end = self._split_hours()
+        else:
+            noon = self._snap(self.lunch_at)
+            start, end = (opens, noon) if self.split == "morning" else (noon, closes)
+        if end - start < SHORTEST_SKI:
+            self.split = "together"
+            return [(opens, closes, False, finish)], "The time to split is too short to ski, so this plan keeps everyone together."
+        parts = [(opens, start, False, meet), (start, end, True, meet), (end, closes, False, finish)]
+        parts = [p for p in parts if p[0] < p[1]]
+        parts[-1] = (*parts[-1][:3], finish)
+        asked = (self.settings.get("split_start"), self.settings.get("split_end"))
+        if self.split == "hours" and asked != (clock_of(start), clock_of(end)):
+            return parts, f"The split is from {clock_of(start)} to {clock_of(end)}, so that no part of the day is too short to ski."
+        return parts, None
+
+    def _split_hours(self) -> tuple[int, int]:
+        start = minutes_of(self.settings.get("split_start") or clock_of(self.opens))
+        end = minutes_of(self.settings.get("split_end") or clock_of(self.closes))
+        return self._snap(start), self._snap(end)
+
+    def _snap(self, at: int) -> int:
+        """Move a time to the start or end of the day, or of lunch, if less than the shortest ski time is between them."""
+        at = min(max(at, self.opens), self.closes)
+        fixed = [self.opens, self.closes]
+        if self.lunch and self.opens <= self.lunch_at and self.lunch_at + self.lunch <= self.closes:
+            fixed += [self.lunch_at, self.lunch_at + self.lunch]
+        nearest = min(fixed, key=lambda t: abs(t - at))
+        return nearest if abs(nearest - at) < SHORTEST_SKI else at
 
     def _station(self, station_id):
         return station_id if station_id in self.names else None
@@ -153,6 +190,7 @@ class _Trip:
 
     def ski_team(self, day, team, items, start, end, position, goal, soft_lunch) -> list[dict]:
         """Ski blocks for one team between two times. `position` (person -> station) moves along."""
+        next_plans = [i for i in items if i["who"] & team and i["start"] == end]
         items = [i for i in items if i["who"] & team and _overlap(i, start, end)]
         cuts = sorted({start, end} | {t for i in items for t in (i["start"], i["end"]) if start < t < end})
         blocks = []
@@ -163,10 +201,13 @@ class _Trip:
                 if busy:
                     position[person] = busy["place"]
                     continue
-                target = self._next_place(person, items, b) if b < end else goal
+                if b < end:
+                    target = self._next_place(person, items, b)
+                else:  # a plan that starts right after this part comes before the shared goal
+                    target = next((i["place"] for i in next_plans if person in i["who"]), goal)
                 groups.setdefault((position[person], target), set()).add(person)
             for (here, target), people in sorted(groups.items()):
-                early = ARRIVE_EARLY if any(i["start"] == b and i["kind"] != "lunch" for i in items) else 0
+                early = ARRIVE_EARLY if any(i["start"] == b and i["kind"] != "lunch" for i in items + next_plans) else 0
                 blocks += self.ski_block(day, people, a, b, b - early, here, target, soft_lunch)
                 for person in people:
                     position[person] = target
@@ -228,16 +269,11 @@ class _Trip:
         everyone = set(self.members)
         position = dict.fromkeys(everyone, self.home)
         blocks = []
-        meeting = self.lunch_at if self.lunch and self.opens < self.lunch_at < self.closes else None
-        if self.split == "together" or (self.split == "morning" and meeting is None):
-            blocks += self.ski_team(day, everyone, items, self.opens, self.closes, position, self.finish, soft_lunch)
-        elif self.split == "morning":
-            for team in self.teams:
-                blocks += self.ski_team(day, team, items, self.opens, meeting, position, self.meet, False)
-            blocks += self.ski_team(day, everyone, items, meeting, self.closes, position, self.finish, False)
-        else:
-            for team in self.teams:
-                blocks += self.ski_team(day, team, items, self.opens, self.closes, position, self.finish, soft_lunch)
+        for start, end, split, goal in self.parts:
+            for team in self.teams if split else [everyone]:
+                blocks += self.ski_team(day, team, items, start, end, position, goal, soft_lunch)
+        if self.split_remark:
+            remarks.append(self.split_remark)
         blocks += [self.fixed_block(i) for i in items]
         return {"date": day.isoformat(), "blocks": sorted(blocks, key=lambda x: (x["at"], x["who"])), "remarks": remarks}
 
