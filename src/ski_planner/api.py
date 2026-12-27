@@ -13,11 +13,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ski_planner import service
+from ski_planner.members_api import router as members_router
 
 STATIC = Path(__file__).parent / "static"
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 app = FastAPI(title="Ski planner")
+app.include_router(members_router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

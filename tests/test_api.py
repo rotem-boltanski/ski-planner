@@ -89,7 +89,7 @@ def test_bad_date_or_time_is_422(toy):
 
 
 def test_map_endpoint(toy):
-    assert client.get("/map", params={"area": "toy"}).json() == {"area": "toy", "segments": [], "nodes": []}
+    assert client.get("/map", params={"area": "toy"}).json() == {"area": "toy", "segments": [], "nodes": [], "relief": None}
 
 
 def test_map_of_unknown_area_is_404():

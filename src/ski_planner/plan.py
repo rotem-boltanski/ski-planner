@@ -162,10 +162,11 @@ def plan_trip(
     min_new_minutes: float = MIN_NEW_MINUTES,
     return_home: bool = True,
     end: str | None = None,
+    seen: frozenset = frozenset(),
 ) -> list[DayPlan]:
     """Several days in a row; each day starts at `start` and ends at `end` (default: `start`)."""
     home = end if end is not None else (start if return_home else None)
-    seen = frozenset()
+    seen = frozenset(seen)
     plans = []
     for _ in range(days):
         plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes, home)

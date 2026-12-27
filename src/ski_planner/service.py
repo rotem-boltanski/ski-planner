@@ -4,6 +4,7 @@ The web layer (api.py) only calls these functions and turns errors into HTTP cod
 """
 
 import re
+from dataclasses import replace
 from datetime import date, timedelta
 from functools import lru_cache
 
@@ -12,6 +13,7 @@ from ski_planner.graph import Graph, Node, load_graph
 from ski_planner.paths import shortest_tree
 from ski_planner.plan import plan_trip, run_key
 from ski_planner.profile import Discipline, Profile
+from ski_planner.shapes import relief_for, shape_of
 from ski_planner.status import PLANNING_NOTE, edge_for_day
 
 # area name -> graph file (built by scripts/build_area_graph.py). Relative to the project folder.
@@ -26,6 +28,10 @@ DEFAULT_STARTS = {"avoriaz": "Plateau"}
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # node ids look like n_6.7784_46.1872 (longitude, latitude)
 POSITION_PATTERN = re.compile(r"^n_(-?\d+(?:\.\d+)?)_(-?\d+(?:\.\d+)?)$")
+
+
+# Lifts with closed cabins also carry people down. Chairs and drag lifts are not counted on for that.
+CABIN_LIFTS = {"gondola", "cable_car", "funicular"}
 
 
 class UnknownAreaError(ValueError):
@@ -48,6 +54,15 @@ def _graph_of(area: str) -> Graph:
         return _load_graph(AREAS[area])
     except FileNotFoundError:
         raise GraphNotBuiltError(f"the graph for '{area}' has not been built yet") from None
+
+
+def rides_down(edges) -> list:
+    """The same cabin lifts in the other direction.
+
+    They are "walk" edges (dead time, not a new lift to ski from) that keep their lift type and status.
+    """
+    return [replace(e, source=e.target, target=e.source, type="walk")
+            for e in edges if e.type == "lift" and e.lift_type in CABIN_LIFTS]
 
 
 def _lift_bottoms(graph: Graph) -> list[Node]:
@@ -125,14 +140,15 @@ def _node_info(node: Node) -> dict:
     }
 
 
-def _segments(edges) -> list[dict]:
-    """Straight lines between node positions, for drawing the map."""
+def _segments(edges, area: str) -> list[dict]:
+    """Lines for drawing the map: with the real shape and name ("path", "name") where we know them."""
     result = []
     for edge in edges:
         start, end = _position(edge.source), _position(edge.target)
         if start is None or end is None:
             continue
-        result.append({"type": edge.type, "difficulty": edge.difficulty, "from": start, "to": end})
+        result.append({"type": edge.type, "difficulty": edge.difficulty, "from": start, "to": end,
+                       **shape_of(edge, AREAS[area])})
     return result
 
 
@@ -148,14 +164,15 @@ def map_for(area: str) -> dict:
         nodes.append({"p": position, "e": round(node.elevation), "n": name})
     return {
         "area": area,
-        "segments": _segments(e for e in graph.edges if e.type in ("lift", "run")),
+        "segments": _segments((e for e in graph.edges if e.type in ("lift", "run")), area),
         "nodes": nodes,
+        "relief": relief_for(area),
     }
 
 
 def _compute_plan(
     area, level, discipline, days, minutes_per_day, live, start_id, end_id, date_text, start_time,
-    lunch_minutes, lunch_time,
+    lunch_minutes, lunch_time, seen=frozenset(),
 ):
     if area not in AREAS:
         raise UnknownAreaError(f"unknown area '{area}'; choose one of {sorted(AREAS)}")
@@ -185,6 +202,8 @@ def _compute_plan(
         today = date.today()
         graph = Graph(base.nodes, [edge_for_day(e, date.max, today) for e in base.edges])
 
+    graph = Graph(graph.nodes, [*graph.edges, *rides_down(graph.edges)])
+
     bottoms = _lift_bottoms(graph)
     if not bottoms:
         raise ValueError(f"'{area}' has no lifts")
@@ -213,7 +232,9 @@ def _compute_plan(
     }
     total = sum(run_minutes.values())
 
-    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id)
+    # the history holds texts, the planner compares keys
+    seen = frozenset(run_key(e) for e in graph.edges if e.type == "run" and _key_text(run_key(e)) in seen)
+    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen)
     result_days = []
     for number, plan in enumerate(plans, start=1):
         covered = sum(run_minutes[k] for k in plan.seen if k in run_minutes)
@@ -241,7 +262,7 @@ def _compute_plan(
                     "ski_minutes": round(step.ski_minutes, 1),
                     "dead_minutes": round(step.dead_minutes, 1),
                     "new_runs": step.new_runs,
-                    "segments": _segments(step.edges),
+                    "segments": _segments(step.edges, area),
                 }
             )
             clock += step.total_minutes
@@ -258,6 +279,7 @@ def _compute_plan(
                 "covered_percent": round(100 * covered / total) if total else 0,
                 "steps": steps,
                 "lunch": lunch,
+                "run_keys": _run_keys(plan),
             }
         )
 
@@ -272,14 +294,31 @@ def _compute_plan(
     }
 
 
+def _key_text(key: tuple) -> str:
+    """A run key as text, so it survives JSON and fits into the history database."""
+    source, target, _, difficulty = key
+    return f"{source}->{target}:{difficulty}"
+
+
+def _run_keys(plan) -> list[str]:
+    """The runs skied on this day, in order, without repeats (to save into the history)."""
+    keys = []
+    for step in plan.steps:
+        for edge in step.edges:
+            text = _key_text(run_key(edge))
+            if edge.type == "run" and text not in keys:
+                keys.append(text)
+    return keys
+
+
 @lru_cache(maxsize=32)
 def _cached(
     area, path, level, discipline, days, minutes_per_day, start_id, end_id, date_text, start_time,
-    lunch_minutes, lunch_time,
+    lunch_minutes, lunch_time, seen,
 ):
     return _compute_plan(
         area, level, discipline, days, minutes_per_day, False, start_id, end_id, date_text, start_time,
-        lunch_minutes, lunch_time,
+        lunch_minutes, lunch_time, seen,
     )
 
 
@@ -297,6 +336,7 @@ def plan_for(
     end_time: str | None = None,
     lunch_minutes: int = 0,
     lunch_time: str = "12:30",
+    seen: frozenset = frozenset(),
 ) -> dict:
     """Plan `days` ski days in `area` that cover as many different runs as possible.
 
@@ -319,9 +359,9 @@ def plan_for(
     if live:
         return _compute_plan(
             area, level, discipline, days, minutes_per_day, True, start_id, end_id, date_text, start_time,
-            lunch_minutes, lunch_time,
+            lunch_minutes, lunch_time, seen,
         )
     return _cached(
         area, AREAS.get(area), level, discipline, days, minutes_per_day, start_id, end_id, date_text, start_time,
-        lunch_minutes, lunch_time,
+        lunch_minutes, lunch_time, seen,
     )
