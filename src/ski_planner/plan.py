@@ -12,6 +12,7 @@ If `home` is given, a step is only allowed when we can still get back home
 (by ski, walk or lift) in the time that is left.
 If `hours` is given, no lift is taken after its last ride, also not on the way home,
 and a lift that is not running yet costs waiting time.
+Bad weather (`DayClock.weather`) makes some runs worth less, so the plan looks elsewhere first.
 """
 
 from collections import Counter
@@ -22,6 +23,7 @@ from ski_planner.graph import Edge, Graph
 from ski_planner.hours import ALWAYS, Hours, is_ride
 from ski_planner.paths import build_outgoing, path_to, shortest_tree
 from ski_planner.profile import Profile
+from ski_planner.weather import CALM, Conditions
 
 REPEAT_WEIGHT = 0.2
 SEEN_PENALTY = 3.0
@@ -70,12 +72,13 @@ class DayPlan:
 
 @dataclass(frozen=True)
 class DayClock:
-    """What the planner needs to know about the time of day (minutes since midnight)."""
+    """What the planner needs to know about this day. Times are minutes since midnight."""
 
     start: float = 0.0
     hours: Hours = ALWAYS
     lunch_at: float = 0.0  # lunch is taken between two steps, once the clock reaches this time
     lunch_minutes: float = 0.0
+    weather: Conditions = CALM
 
 
 def time_after(edges, at: float, hours: Hours, profile: Profile) -> float | None:
@@ -114,6 +117,7 @@ def plan_day(
     now = clock.start
     lunch_left = clock.lunch_minutes
     hours = clock.hours
+    weather = clock.weather
 
     # Minutes from every node to home: Dijkstra on the reversed graph.
     back = None
@@ -130,8 +134,10 @@ def plan_day(
         cost = edge_cost(edge, profile)
         if cost is None:
             return None
-        if edge.type == "run" and run_key(edge) in seen:
-            return cost * SEEN_PENALTY * (1 + today[run_key(edge)])
+        if edge.type == "run":
+            cost /= weather.run_worth(edge, graph, now)
+            if run_key(edge) in seen:
+                cost *= SEEN_PENALTY * (1 + today[run_key(edge)])
         return cost
 
     def down_weight(edge):
@@ -143,7 +149,8 @@ def plan_day(
     def value(edge):
         """What a minute on this run is worth."""
         key = run_key(edge)
-        return repeat_weight / (1 + today[key]) if key in seen else 1.0
+        worth = repeat_weight / (1 + today[key]) if key in seen else 1.0
+        return worth * weather.run_worth(edge, graph, now)
 
     while True:
         if steps and lunch_left and now >= clock.lunch_at:
@@ -175,6 +182,7 @@ def plan_day(
                 if only_new and new_minutes < min_new_minutes:
                     continue
                 gain = sum(edge_cost(e, profile) * value(e) for e in edges if e.type == "run")
+                gain *= min(weather.ride_worth(e, graph) for e in edges)
                 if gain <= 0:
                     continue
                 if best is not None and gain / total <= best[0]:

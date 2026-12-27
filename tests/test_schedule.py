@@ -24,6 +24,7 @@ def planner(monkeypatch):
 
     stations = [{"id": i, "name": i.title()} for i in ("home", "school", "hut")]
     monkeypatch.setattr(service, "plan_for", plan_for)
+    monkeypatch.setattr(service, "weather_of", lambda area, days: [None] * len(days))
     monkeypatch.setattr(service, "starts_for", lambda area: {"default_id": "home", "starts": stations})
     return calls
 

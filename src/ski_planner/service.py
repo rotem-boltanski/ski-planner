@@ -16,6 +16,7 @@ from ski_planner.plan import DayClock, plan_trip, run_key
 from ski_planner.profile import Discipline, Profile
 from ski_planner.shapes import relief_for, shape_of
 from ski_planner.status import PLANNING_NOTE, edge_for_day
+from ski_planner.weather import CALM, DayWeather, weather_for
 
 # area name -> graph file (built by scripts/build_area_graph.py). Relative to the project folder.
 AREAS = {
@@ -176,6 +177,25 @@ def _node_info(node: Node) -> dict:
     }
 
 
+@lru_cache(maxsize=8)
+def _middle_and_heights(path: str):
+    """Where to ask for the weather: the middle of the lifts, at their lowest, middle and highest station."""
+    graph = _load_graph(path)
+    stations = [graph.nodes[i] for i in {i for e in graph.edges if e.type == "lift" for i in (e.source, e.target)}]
+    places = [p for p in (_position(n.id) for n in stations) if p is not None]
+    if not places:
+        return None, ()
+    low, high = min(n.elevation for n in stations), max(n.elevation for n in stations)
+    middle = tuple(round(sum(p[i] for p in places) / len(places), 3) for i in (0, 1))
+    return middle, (low, (low + high) / 2, high)
+
+
+def weather_of(area: str, days: list[date | None]) -> list[DayWeather | None]:
+    """The weather of these days in the area (None where we cannot know what to ask for)."""
+    _graph_of(area)  # raises the usual errors for a wrong area
+    return weather_for(*_middle_and_heights(AREAS[area]), days)
+
+
 def _segments(edges, area: str) -> list[dict]:
     """Lines for drawing the map: with the real shape and name ("path", "name") where we know them."""
     result = []
@@ -208,7 +228,7 @@ def map_for(area: str) -> dict:
 
 def _compute_plan(
     area, level, discipline, days, minutes_per_day, live, start_id, end_id, date_text, start_time,
-    lunch_minutes, lunch_time, seen=frozenset(),
+    lunch_minutes, lunch_time, seen=frozenset(), weather=(),
 ):
     if area not in AREAS:
         raise UnknownAreaError(f"unknown area '{area}'; choose one of {sorted(AREAS)}")
@@ -273,7 +293,9 @@ def _compute_plan(
     skied = set(seen)  # grows with every step, to count what is new
     dates = [first_day + timedelta(days=n) if first_day else None for n in range(days)]
     hours = [hours_for(AREAS[area], graph.edges, lambda e: _ride_name(graph, e, area), day) for day in dates]
-    clocks = [DayClock(start_minutes, h, lunch_start, lunch_minutes) for h in hours]
+    weather = weather or (None,) * days
+    clocks = [DayClock(start_minutes, h, lunch_start, lunch_minutes, w.conditions if w else CALM)
+              for h, w in zip(hours, weather)]
     plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen, clocks=clocks, keep_skiing=True)
     result_days = []
     for number, plan in enumerate(plans, start=1):
@@ -323,6 +345,7 @@ def _compute_plan(
                 "lunch": lunch,
                 "run_keys": _run_keys(plan),
                 "hours": _hours_info(graph, plan, hours[number - 1], area),
+                "weather": weather[number - 1].as_dict() if weather[number - 1] else None,
             }
         )
 
@@ -357,11 +380,11 @@ def _run_keys(plan) -> list[str]:
 @lru_cache(maxsize=32)
 def _cached(
     area, path, level, discipline, days, minutes_per_day, start_id, end_id, date_text, start_time,
-    lunch_minutes, lunch_time, seen,
+    lunch_minutes, lunch_time, seen, weather,
 ):
     return _compute_plan(
         area, level, discipline, days, minutes_per_day, False, start_id, end_id, date_text, start_time,
-        lunch_minutes, lunch_time, seen,
+        lunch_minutes, lunch_time, seen, weather,
     )
 
 
@@ -399,12 +422,15 @@ def plan_for(
         minutes_per_day = _minutes_of(end_time) - _minutes_of(start_time)
         if minutes_per_day <= 0:
             raise ValueError("the end time must be after the start time")
+    first_day = _first_day(date_text)
+    dates = [first_day + timedelta(days=n) if first_day else None for n in range(min(max(days, 0), 14))]
+    weather = tuple(weather_of(area, dates))
     if live:
         return _compute_plan(
             area, level, discipline, days, minutes_per_day, True, start_id, end_id, date_text, start_time,
-            lunch_minutes, lunch_time, seen,
+            lunch_minutes, lunch_time, seen, weather,
         )
     return _cached(
         area, AREAS.get(area), level, discipline, days, minutes_per_day, start_id, end_id, date_text, start_time,
-        lunch_minutes, lunch_time, seen,
+        lunch_minutes, lunch_time, seen, weather,
     )

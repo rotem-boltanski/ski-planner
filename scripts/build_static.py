@@ -321,6 +321,9 @@ PAGE = r'''<!doctype html>
 
     /* messages */
     .notice { border-radius: 14px; padding: 12px 14px; background: var(--teal-soft); border: 1px solid var(--facet); }
+    .weather ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-weight: 600; }
+    .weather p { margin: 8px 0 0; }
+    .weather.careful { border-left: 6px solid #ff7350; }
     .notice.error { background: var(--red-soft); border-color: #dc9a9d; color: #7d1a1f; }
     #messages > * { margin-bottom: 14px; }
     .busy { display: flex; align-items: center; gap: 12px; }
@@ -1407,7 +1410,7 @@ PAGE = r'''<!doctype html>
       }
       const ends = skiing.length ? skiing : day.blocks.filter((b) => b.kind === "ski");
       const hours = skiing.map((b) => b.hours).filter(Boolean);
-      return { steps, extras, done, hours: hours.length ? { ...hours[0], guessed: [...new Set(hours.flatMap((h) => h.guessed))] } : null, ski_minutes: ski, dead_minutes: dead, back_at: back || "–", lunch: null,
+      return { steps, extras, done, hours: hours.length ? { ...hours[0], guessed: [...new Set(hours.flatMap((h) => h.guessed))] } : null, ski_minutes: ski, dead_minutes: dead, back_at: back || "–", lunch: null, weather: day.weather,
         start: ends.length ? ends[0].start : {}, end: ends.length ? ends[ends.length - 1].end : {} };
     }
 
@@ -1474,7 +1477,34 @@ PAGE = r'''<!doctype html>
         "Wind or snow can close lifts earlier.");
     }
 
+    // The forecast of the day and what the plan does about it
+    const WEATHER_TITLES = { storm: "Storm likely", wind: "Strong wind", fog: "Poor visibility", warm: "Warm day", normal: "No bad weather expected" };
+    function weatherCard(weather) {
+      if (!weather) return [];
+      if (weather.state === "too_early") {
+        return [el("p", "muted", "No weather forecast yet. It starts about two weeks before the day, so come back and plan again then.")];
+      }
+      if (weather.state !== "forecast") return [el("p", "notice", "The weather forecast is not available now, so this plan ignores the weather.")];
+      const link = el("a", "", weather.source);
+      link.href = weather.url; link.target = "_blank"; link.rel = "noopener";
+      const degrees = (n) => String(n).replace("-", "\u2212");
+      const facts = [
+        ...weather.levels.map((x) => `${x.elevation_m} m: ${x.min_c === x.max_c ? degrees(x.min_c) : `${degrees(x.min_c)} to ${degrees(x.max_c)}`} °C`),
+        ...(weather.gusts_kmh === null ? [] : [`Wind gusts up to ${weather.gusts_kmh} km/h`]),
+        ...(weather.snow_cm >= 1 ? [`New snow: about ${Math.round(weather.snow_cm)} cm`] : []),
+      ];
+      const list = el("ul", "", ...facts.map((text) => el("li", "", text)));
+      const time = new Date(weather.updated).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+      return [el("section", "card weather" + (weather.kind === "normal" ? "" : " careful"), el("h3", "", "Weather: ", WEATHER_TITLES[weather.kind].toLowerCase()),
+        list, ...weather.advice.map((text) => el("p", "", text)),
+        el("p", "muted", "Forecast for 9:00 to 17:00 by ", link, ` (CC BY 4.0), read on ${time}. It can change, so plan again on the day.`))];
+    }
+
     function drawDay(plan, day, network) {
+      return [...weatherCard(day.weather), ...drawDayPlan(plan, day, network)];
+    }
+
+    function drawDayPlan(plan, day, network) {
       const number = (symbol, value, text) => el("div", "", icon(symbol), el("b", "", value), el("span", "", text));
       const numbers = el("div", "card numbers",
         number("ski", String(Math.round(day.ski_minutes)), "min skiing"),

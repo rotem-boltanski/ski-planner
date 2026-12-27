@@ -275,7 +275,8 @@ class _Trip:
         if self.split_remark:
             remarks.append(self.split_remark)
         blocks += [self.fixed_block(i) for i in items]
-        return {"date": day.isoformat(), "blocks": sorted(blocks, key=lambda x: (x["at"], x["who"])), "remarks": remarks}
+        weather = service.weather_of(self.area, [day])[0]
+        return {"date": day.isoformat(), "weather": weather.as_dict() if weather else None, "blocks": sorted(blocks, key=lambda x: (x["at"], x["who"])), "remarks": remarks}
 
 
 def schedule_for(area: str, members: list[dict], settings: dict, first_day: date, days: int, done: dict) -> dict:
