@@ -326,6 +326,7 @@ PAGE = r'''<!doctype html>
     .changes dd { margin: 0; }
     .ask-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
     #ask-answer:focus { outline: none; }
+    textarea.input { font-family: inherit; }
     .weather ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-weight: 600; }
     .weather p { margin: 8px 0 0; }
     .weather.careful { border-left: 6px solid #ff7350; }
