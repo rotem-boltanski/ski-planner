@@ -38,3 +38,4 @@ data/*_graph.svg
 data/*_lifts.geojson
 data/*_lifts.json
 data/*_runs.geojson
+data/*.db

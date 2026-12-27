@@ -31,7 +31,10 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from build_lift_graph import BOARDING_MINUTES, DEFAULT_SPEED, SPEED_M_PER_S, length_m, node_id
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from build_lift_graph import BOARDING_MINUTES, DEFAULT_SPEED, SPEED_M_PER_S, length_m, node_id  # noqa: E402
+from ski_planner.junctions import cut_runs  # noqa: E402
 
 DIFFICULTY_TO_COLOR = {
     "novice": "green",
@@ -42,7 +45,7 @@ DIFFICULTY_TO_COLOR = {
 }
 # Typical speed on a run in metres per second for an average (level 3) skier. Estimates only.
 RUN_SPEED_M_PER_S = {"green": 3.0, "blue": 4.5, "red": 6.0, "black": 7.0, None: 4.5}
-MIN_RUN_MINUTES = 0.5
+MIN_RUN_MINUTES = 0.1  # runs are cut at junctions, so some pieces are very short
 WALK_MAX_DISTANCE_M = 40.0
 WALK_MAX_HEIGHT_DIFF_M = 20.0
 WALK_MAX_CLIMB_M = 5.0
@@ -193,6 +196,8 @@ def main(
     matched = Counter()
     lifts = json.load(open(Path("data") / f"{area.lower()}_lifts.geojson"))["features"]
     runs = json.load(open(Path("data") / f"{area.lower()}_runs.geojson"))["features"]
+    whole_runs = len(runs)
+    runs = cut_runs(runs, lifts)
 
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
@@ -239,7 +244,7 @@ def main(
             directions.append((coords[-1], coords[0]))  # also the other way, if it is not uphill
         color = DIFFICULTY_TO_COLOR.get(p.get("difficulty"))
         speed = RUN_SPEED_M_PER_S[color]
-        minutes = round(max(MIN_RUN_MINUTES, path_length_m(coords) / speed / 60), 1)
+        minutes = round(max(MIN_RUN_MINUTES, path_length_m(coords) / speed / 60), 2)
         for source_point, target_point in directions:
             if target_point[2] > source_point[2] + UPHILL_TOLERANCE_M:
                 skipped["run: direction looks uphill (not used)"] += 1
@@ -274,6 +279,7 @@ def main(
     print(f"{area}: {len(nodes)} nodes, {len(edges)} edges "
           f"({sum(e['type'] == 'lift' for e in edges)} lifts, "
           f"{sum(e['type'] == 'run' for e in edges)} runs, {walks} walks) -> {dst}")
+    print(f"{whole_runs} runs cut into {len(runs)} pieces where they meet others")
     print(f"nodes shared by a lift and a run: {len(lift_nodes & run_nodes)}")
     if radar:
         print("status:", dict(matched))

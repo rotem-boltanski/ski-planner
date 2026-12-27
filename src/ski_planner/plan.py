@@ -6,17 +6,24 @@ per minute. A minute on a run we have not skied yet is worth 1, a minute on a
 run we already skied is worth REPEAT_WEIGHT. When choosing the way, a run we
 already skied "feels" SEEN_PENALTY times longer, so the plan takes a new run
 whenever there is one. A step must bring at least MIN_NEW_MINUTES of new
-skiing (counting the whole step), otherwise the day simply ends.
+skiing (counting the whole step). When no such step is left the day ends, or, with
+`keep_skiing`, goes on with runs we know: the ones skied least today come first.
 If `home` is given, a step is only allowed when we can still get back home
 (by ski, walk or lift) in the time that is left.
+If `hours` is given, no lift is taken after its last ride, also not on the way home,
+and a lift that is not running yet costs waiting time.
+Bad weather (`DayClock.weather`) makes some runs worth less, so the plan looks elsewhere first.
 """
 
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from ski_planner.cost import edge_cost
 from ski_planner.graph import Edge, Graph
+from ski_planner.hours import ALWAYS, Hours, is_ride
 from ski_planner.paths import build_outgoing, path_to, shortest_tree
 from ski_planner.profile import Profile
+from ski_planner.weather import CALM, Conditions
 
 REPEAT_WEIGHT = 0.2
 SEEN_PENALTY = 3.0
@@ -63,6 +70,28 @@ class DayPlan:
         return sum(step.dead_minutes for step in self.steps)
 
 
+@dataclass(frozen=True)
+class DayClock:
+    """What the planner needs to know about this day. Times are minutes since midnight."""
+
+    start: float = 0.0
+    hours: Hours = ALWAYS
+    lunch_at: float = 0.0  # lunch is taken between two steps, once the clock reaches this time
+    lunch_minutes: float = 0.0
+    weather: Conditions = CALM
+
+
+def time_after(edges, at: float, hours: Hours, profile: Profile) -> float | None:
+    """The time after these edges when we start at `at`, or None if we miss a last ride."""
+    for edge in edges:
+        if is_ride(edge):
+            at = hours.board(edge, at)
+            if at is None:
+                return None
+        at += edge_cost(edge, profile)
+    return at
+
+
 def plan_day(
     graph: Graph,
     profile: Profile,
@@ -72,29 +101,43 @@ def plan_day(
     repeat_weight: float = REPEAT_WEIGHT,
     min_new_minutes: float = MIN_NEW_MINUTES,
     home: str | None = None,
+    clock: DayClock = DayClock(),
+    keep_skiing: bool = False,
 ) -> DayPlan:
     """Greedy day: keep adding the best step that still fits in the time left."""
     outgoing = build_outgoing(graph)
     lifts = [e for e in graph.edges if e.type == "lift" and edge_cost(e, profile) is not None]
     lift_bottoms = sorted({lift.source for lift in lifts})
     seen = set(seen)
+    today = Counter()  # how often each run was skied today
+    only_new = True
     current = start
     remaining = minutes
     steps = []
+    now = clock.start
+    lunch_left = clock.lunch_minutes
+    hours = clock.hours
+    weather = clock.weather
 
     # Minutes from every node to home: Dijkstra on the reversed graph.
     back = None
     if home is not None:
         reverse = Graph(graph.nodes, [replace(e, source=e.target, target=e.source) for e in graph.edges])
-        back, _ = shortest_tree(reverse, home, lambda e: edge_cost(e, profile))
+        back, came_back = shortest_tree(reverse, home, lambda e: edge_cost(e, profile))
+
+    def way_home(node):
+        """The quickest edges from a node to home, in the order we take them."""
+        return [replace(e, source=e.target, target=e.source) for e in reversed(path_to(came_back, home, node))]
 
     def travel_weight(edge):
         """Weight to CHOOSE the way to a lift: real minutes, seen runs feel longer."""
         cost = edge_cost(edge, profile)
         if cost is None:
             return None
-        if edge.type == "run" and run_key(edge) in seen:
-            return cost * SEEN_PENALTY
+        if edge.type == "run":
+            cost /= weather.run_worth(edge, graph, now)
+            if run_key(edge) in seen:
+                cost *= SEEN_PENALTY * (1 + today[run_key(edge)])
         return cost
 
     def down_weight(edge):
@@ -103,7 +146,16 @@ def plan_day(
             return None
         return travel_weight(edge)
 
+    def value(edge):
+        """What a minute on this run is worth."""
+        key = run_key(edge)
+        worth = repeat_weight / (1 + today[key]) if key in seen else 1.0
+        return worth * weather.run_worth(edge, graph, now)
+
     while True:
+        if steps and lunch_left and now >= clock.lunch_at:
+            now += lunch_left
+            lunch_left = 0
         _, came_now = shortest_tree(graph, current, travel_weight, outgoing)
         best = None
         for lift in lifts:
@@ -127,25 +179,44 @@ def plan_day(
                     if e.type == "run" and run_key(e) not in seen
                 }
                 new_minutes = sum(new_edges.values())
-                if new_minutes < min_new_minutes:
+                if only_new and new_minutes < min_new_minutes:
                     continue
-                gain = sum(
-                    edge_cost(e, profile) * (repeat_weight if run_key(e) in seen else 1.0)
-                    for e in edges
-                    if e.type == "run"
-                )
+                gain = sum(edge_cost(e, profile) * value(e) for e in edges if e.type == "run")
+                gain *= min(weather.ride_worth(e, graph) for e in edges)
+                if gain <= 0:
+                    continue
+                if best is not None and gain / total <= best[0]:
+                    continue  # waiting for a lift can only make it worse
+                after = time_after(edges, now, hours, profile)
+                if after is None:
+                    continue  # a lift on the way has already closed
+                total = after - now  # now with the time we wait for a lift to open
+                if total > remaining:
+                    continue
+                if back is not None:
+                    leave = after + (lunch_left if after >= clock.lunch_at else 0)
+                    at_home = time_after(way_home(end), leave, hours, profile)
+                    if at_home is None or total + at_home - leave > remaining:
+                        continue
                 score = gain / total
                 if best is None or score > best[0]:
                     best = (score, end, edges, total, len(new_edges), new_minutes)
         if best is None:
+            if only_new and keep_skiing:
+                only_new = False
+                continue
             break
+        only_new = True  # from the next place a new run may be close again
 
         _, end, edges, total, new_runs, new_minutes = best
         ski = sum(edge_cost(e, profile) for e in edges if e.type == "run")
         rides = tuple(e for e in edges if e.type == "lift")
         steps.append(Step(rides, end, ski, total - ski, new_runs, new_minutes, tuple(edges)))
-        seen.update(run_key(e) for e in edges if e.type == "run")
+        skied = [run_key(e) for e in edges if e.type == "run"]
+        seen.update(skied)
+        today.update(skied)
         remaining -= total
+        now += total
         current = end
 
     home_minutes = back.get(current, 0.0) if back is not None else 0.0
@@ -162,13 +233,17 @@ def plan_trip(
     min_new_minutes: float = MIN_NEW_MINUTES,
     return_home: bool = True,
     end: str | None = None,
+    seen: frozenset = frozenset(),
+    clocks: list[DayClock] | None = None,
+    keep_skiing: bool = False,
 ) -> list[DayPlan]:
     """Several days in a row; each day starts at `start` and ends at `end` (default: `start`)."""
     home = end if end is not None else (start if return_home else None)
-    seen = frozenset()
+    seen = frozenset(seen)
     plans = []
-    for _ in range(days):
-        plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes, home)
+    for number in range(days):
+        clock = clocks[number] if clocks else DayClock()
+        plan = plan_day(graph, profile, start, minutes_per_day, seen, repeat_weight, min_new_minutes, home, clock, keep_skiing)
         plans.append(plan)
         seen = plan.seen
     return plans

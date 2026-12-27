@@ -36,7 +36,7 @@ def test_plan_returns_the_days(toy):
     response = client.get("/plan", params={"area": "toy", "days": 1, "minutes_per_day": 60})
     assert response.status_code == 200
     body = response.json()
-    assert body["days"][0]["ski_minutes"] == 4.0
+    assert body["days"][0]["ski_minutes"] == 24.0  # one new run, then the same one again
     assert body["note"]
 
 
@@ -89,7 +89,7 @@ def test_bad_date_or_time_is_422(toy):
 
 
 def test_map_endpoint(toy):
-    assert client.get("/map", params={"area": "toy"}).json() == {"area": "toy", "segments": [], "nodes": []}
+    assert client.get("/map", params={"area": "toy"}).json() == {"area": "toy", "segments": [], "nodes": [], "relief": None}
 
 
 def test_map_of_unknown_area_is_404():

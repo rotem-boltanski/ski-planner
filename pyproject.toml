@@ -3,9 +3,12 @@ name = "ski-planner"
 version = "0.0.1"
 description = "A ski day planner: routes for the day based on ski level and lift/slope status."
 requires-python = ">=3.10"
+dependencies = ["fastapi", "uvicorn"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+ai = ["anthropic"]
+data = ["ijson", "numpy", "pillow"]
+dev = ["pytest", "httpx"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -1,12 +1,12 @@
 {
-  "name": "מתכנן יום סקי",
-  "short_name": "סקי",
+  "name": "Ski Planner",
+  "short_name": "Ski Planner",
   "start_url": "/",
   "display": "standalone",
-  "lang": "he",
-  "dir": "rtl",
-  "background_color": "#f4f7fb",
-  "theme_color": "#1d6fd8",
+  "lang": "en",
+  "dir": "ltr",
+  "background_color": "#f1f7fc",
+  "theme_color": "#0d2340",
   "icons": [
     {
       "src": "/static/icon-192.png",
