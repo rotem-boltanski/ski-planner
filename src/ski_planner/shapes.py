@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ski_planner.junctions import cut_runs
+from ski_planner.names import readable
 
 DIFFICULTY_TO_COLOR = {
     "novice": "green",
@@ -82,7 +83,7 @@ def load_shapes(graph_path: str) -> dict:
             path = [[round(p[0], 5), round(p[1], 5)] for p in simplify(geometry["coordinates"])]
             color = DIFFICULTY_TO_COLOR.get(properties.get("difficulty")) if kind == "run" else None
             start, end = _node_id(geometry["coordinates"][0]), _node_id(geometry["coordinates"][-1])
-            name = properties.get("name")
+            name = readable(properties.get("name"))
             shapes.setdefault((kind, color, start, end), {"path": path, "name": name})
             # lifts are sometimes drawn from the top down, and some runs are open both ways
             shapes.setdefault((kind, color, end, start), {"path": path[::-1], "name": name})

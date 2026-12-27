@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ski_planner import notes_ai, schedule, service
+from ski_planner import ask_ai, notes_ai, schedule, service
 from ski_planner.store import GroupNotFoundError, MemberNotFoundError, Store
 
 router = APIRouter()
@@ -294,18 +294,39 @@ def read_trip_notes(group_id: int, store: Store = Depends(get_store)) -> dict:
     """Let AI look for plans in the notes. Nothing is saved: the user confirms every plan first."""
     trip, members = _trip_with_people(group_id, store)
     settings = trip["settings"]
+    found = _with_ai(settings, lambda days, stations: notes_ai.read_notes(members, settings, days, stations))
+    return {**found, "mark": notes_ai.notes_mark(members, settings)}
+
+
+class RequestIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/groups/{group_id}/ask")
+def ask_for_change(group_id: int, body: RequestIn, store: Store = Depends(get_store)) -> dict:
+    """Turn a request in free text into changes of the trip. Nothing is saved: the user confirms first."""
+    if not body.text.strip():
+        raise HTTPException(status_code=422, detail="write what you want to change")
+    trip, members = _trip_with_people(group_id, store)
+    if not members:
+        raise HTTPException(status_code=422, detail="choose at least one member")
+    settings, can_split = trip["settings"], len(schedule.suggest_teams(members)) > 1
+    return _with_ai(settings, lambda days, stations: ask_ai.read_request(body.text, members, settings, days, stations, can_split))
+
+
+def _with_ai(settings: dict, read) -> dict:
+    """Call read(trip days, stations) and turn its errors into HTTP errors."""
     first = Date.fromisoformat(settings.get("date") or Date.today().isoformat())
     days = [(first + timedelta(days=n)).isoformat() for n in range(settings.get("days") or 1)]
     try:
         stations = {s["id"]: s["name"] for s in service.starts_for(settings.get("area"))["starts"]}
-        found = notes_ai.read_notes(members, settings, days, stations)
+        return read(days, stations)
     except service.UnknownAreaError as error:
         raise _not_found(error) from None
     except service.GraphNotBuiltError as error:
         raise HTTPException(status_code=503, detail=str(error)) from None
     except notes_ai.NotesUnavailableError as error:
         raise HTTPException(status_code=502, detail=str(error)) from None
-    return {**found, "mark": notes_ai.notes_mark(members, settings)}
 
 
 @router.get("/groups/{group_id}/schedule")

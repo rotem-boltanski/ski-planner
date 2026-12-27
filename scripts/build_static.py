@@ -321,6 +321,12 @@ PAGE = r'''<!doctype html>
 
     /* messages */
     .notice { border-radius: 14px; padding: 12px 14px; background: var(--teal-soft); border: 1px solid var(--facet); }
+    .changes { margin: 0; display: grid; gap: 10px; }
+    .changes dt { color: var(--muted); font-size: 0.95rem; }
+    .changes dd { margin: 0; }
+    .ask-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+    #ask-answer:focus { outline: none; }
+    textarea.input { font-family: inherit; }
     .weather ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-weight: 600; }
     .weather p { margin: 8px 0 0; }
     .weather.careful { border-left: 6px solid #ff7350; }
@@ -566,6 +572,15 @@ PAGE = r'''<!doctype html>
         <ul id="plan-list" class="plan-list"></ul>
         <button id="plan-add" class="text" type="button">Add a fixed plan</button>
       </section>
+      <section class="card stack" aria-labelledby="ask-title">
+        <h2 id="ask-title">Ask for a change</h2>
+        <form id="ask-form" class="stack">
+          <label class="field"><span>What would you like to change?</span>
+            <textarea id="ask-text" class="input" rows="2" maxlength="500" placeholder="For example: start an hour later, and split after lunch"></textarea></label>
+          <button id="ask-send" class="secondary" type="submit">Suggest changes</button>
+        </form>
+        <div id="ask-answer" class="stack" tabindex="-1" hidden></div>
+      </section>
       <button id="go" class="primary plan-button" type="button">Plan my days</button>
       <div id="result" class="stack"></div>
     </section>
@@ -628,8 +643,8 @@ PAGE = r'''<!doctype html>
       "a member with this name already exists": "There is already a profile with this name. Try adding a last name.",
       "a trip with this name already exists": "There is already a trip with this name. Please choose another one.",
       "the day is too short for this lunch break": "The day is too short for this lunch break.",
-      "no API key is set on the server": "Reading notes with AI is not set up on the server yet.",
-      "the anthropic package is not installed on the server": "Reading notes with AI is not set up on the server yet.",
+      "no API key is set on the server": "AI is not set up on the server yet.",
+      "the anthropic package is not installed on the server": "AI is not set up on the server yet.",
       "cannot plan a day in the past": "You cannot plan a day that has already passed.",
     };
 
@@ -683,6 +698,7 @@ PAGE = r'''<!doctype html>
       if (response.status === 204) return null;
       const data = await response.json().catch(() => ({}));
       if (response.ok) return data;
+      if (response.status === 401) { location.assign("/login"); return new Promise(() => {}); }   // the login has ended
       if (response.status === 503) throw new Error("The map of this resort has not been built on the server yet.");
       const detail = typeof data.detail === "string" ? data.detail : "";
       throw new Error(ERRORS[detail] || `Something went wrong, please try again. ${detail}`.trim());
@@ -1075,6 +1091,7 @@ PAGE = r'''<!doctype html>
       };
       facts(startsCache[s.area]);
       $("split").hidden = true;
+      closeAnswer();
       drawEvents();
       show("trip");
       if (ahead.days <= 0) say("This trip has already ended. You can change the date in Edit.");
@@ -1210,7 +1227,7 @@ PAGE = r'''<!doctype html>
       eventIndex = index;
       eventOriginal = event;
       const e = event || { kind: "lesson", title: "", member_ids: currentTrip.member_ids, dates: [], start: "", end: "", place_id: null };
-      $("event-title").textContent = found ? `Found in the notes${found.count > 1 ? ` (${found.number} of ${found.count})` : ""}` : event ? "Edit fixed plan" : "Add a fixed plan";
+      $("event-title").textContent = found ? `Found in ${found.source || "the notes"}${found.count > 1 ? ` (${found.number} of ${found.count})` : ""}` : event ? "Edit fixed plan" : "Add a fixed plan";
       $("event-found").hidden = !found;
       $("event-error").hidden = true;
       $("event-skip").textContent = found ? "Skip, this is not a plan" : "Cancel";
@@ -1272,6 +1289,68 @@ PAGE = r'''<!doctype html>
       await saveSettings({ events });
       drawEvents();
       closeEvent("saved");
+    }
+
+    // ----- ask for a change: AI suggests, code has checked it, and nothing changes before a yes -----
+    function closeAnswer() {
+      $("ask-answer").replaceChildren();
+      $("ask-answer").hidden = true;
+    }
+
+    const SETTING_NAMES = { start_time: "Start of the day", end_time: "End of the day", lunch_minutes: "Lunch break", lunch_time: "Time of lunch",
+      start_id: "Start point", end_id: "End point", meet_id: "Where to meet", split: "Group", split_start: "Split from", split_end: "Meet again at" };
+    const SPLIT_NAMES = { together: "Together all day", hours: "Split for a few hours", morning: "Split in the morning", afternoon: "Split in the afternoon", day: "Split all day" };
+    const USUAL = { start_time: "09:00", end_time: "16:00", lunch_minutes: 0, lunch_time: "12:30", split: "together" };
+    function settingText(field, value, starts) {
+      if (value === undefined || value === null) return field === "end_id" ? "Back to the start" : "Not chosen";
+      if (field === "split") return SPLIT_NAMES[value];
+      if (field === "lunch_minutes") return value ? `${value} minutes` : "No break";
+      if (!field.endsWith("_id")) return value;
+      const station = starts.starts.find((x) => x.id === value);
+      return station ? bdi(station.name) : "Not chosen";
+    }
+
+    async function askForChange() {
+      const text = $("ask-text").value.trim(), trip = currentTrip;
+      closeAnswer();
+      if (!text) throw new Error("Write what you would like to change.");
+      const starts = await getStarts(trip.settings.area);
+      say("Reading your request...", "busy");
+      const answer = await api(`/groups/${trip.id}/ask`, "POST", { text });
+      if (currentTrip !== trip || $("screen-trip").hidden) return;
+      $("messages").replaceChildren();
+      const fields = Object.keys(SETTING_NAMES).filter((field) => field in answer.changes);
+      const parts = [];
+      if (fields.length) {
+        parts.push(el("h3", "", "Is this what you mean?"), el("dl", "changes", ...fields.map((field) => el("div", "", el("dt", "", SETTING_NAMES[field]),
+          el("dd", "", settingText(field, trip.settings[field] ?? USUAL[field], starts), " \u2192 ", el("strong", "", settingText(field, answer.changes[field], starts)))))));
+      }
+      const count = answer.plans.length;
+      if (count) parts.push(el("p", "", count === 1 ? "There is also a fixed plan. " : `There are also ${count} fixed plans. `, "We will ask you about the details."));
+      if (!fields.length && !count) parts.push(el("p", "", "We found nothing to change. Try other words, or use Edit."));
+      if (answer.not_possible.length) {
+        parts.push(el("div", "notice", el("strong", "", "Not part of this change:"), el("ul", "", ...answer.not_possible.map((x) => el("li", "", bdi(x))))));
+      }
+      if (fields.length || count) {
+        const yes = button("primary", () => attempt(yes, () => useChanges(trip, answer)), fields.length ? "Use these changes" : "Continue");
+        parts.push(el("div", "ask-buttons", yes, button("text", () => { closeAnswer(); $("ask-text").focus(); }, "No, keep it as it is")));
+      }
+      $("ask-answer").replaceChildren(...parts);
+      $("ask-answer").hidden = false;
+      $("ask-answer").focus();
+    }
+
+    async function useChanges(trip, answer) {
+      if (currentTrip.id !== trip.id) return;
+      if (Object.keys(answer.changes).length) await saveSettings(answer.changes);
+      for (let i = 0; i < answer.plans.length; i += 1) {
+        const reply = await askEvent(answer.plans[i], null, { number: i + 1, count: answer.plans.length, source: "your request" });
+        if (reply === "closed") break;
+      }
+      $("ask-text").value = "";
+      await showTrip(currentTrip);
+      say("Done. Now plan your days again.");
+      $("go").focus();
     }
 
     // AI reads new notes once, and every plan it finds becomes a question
@@ -1859,6 +1938,7 @@ PAGE = r'''<!doctype html>
       $("trip-back").addEventListener("click", () => go("#/trips"));
       $("trip-edit").addEventListener("click", () => go(`#/trip/${currentTrip.id}/edit`));
       $("go").addEventListener("click", () => attempt($("go"), planTrip));
+      $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); if (!$("ask-send").disabled) attempt($("ask-send"), askForChange); });
 
       const onSubmit = (id, action) => $(id).addEventListener("submit", (event) => {
         event.preventDefault();
