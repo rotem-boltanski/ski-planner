@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from build_lift_graph import BOARDING_MINUTES, DEFAULT_SPEED, SPEED_M_PER_S, length_m, node_id  # noqa: E402
 from ski_planner.junctions import cut_runs  # noqa: E402
+from ski_planner.lift_facts import in_use, ride_seconds  # noqa: E402
 
 DIFFICULTY_TO_COLOR = {
     "novice": "green",
@@ -195,6 +196,8 @@ def main(
     radar = json.load(open(liftradar_path)) if liftradar_path else None
     matched = Counter()
     lifts = json.load(open(Path("data") / f"{area.lower()}_lifts.geojson"))["features"]
+    unused = sum(not in_use(lift) for lift in lifts)
+    lifts = [lift for lift in lifts if in_use(lift)]
     runs = json.load(open(Path("data") / f"{area.lower()}_runs.geojson"))["features"]
     whole_runs = len(runs)
     runs = cut_runs(runs, lifts)
@@ -202,8 +205,10 @@ def main(
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
     skipped = Counter()
+    if unused:
+        skipped["lift: not in use any more"] = unused
 
-    for feat in lifts:
+    for feat, seconds in zip(lifts, ride_seconds(lifts)):
         p, coords = feat["properties"], feat["geometry"]["coordinates"]
         if feat["geometry"]["type"] != "LineString" or len(coords) < 2:
             skipped["lift: not a line"] += 1
@@ -217,8 +222,8 @@ def main(
         if p.get("liftType") == "chair_lift" and (p.get("capacity") or 0) >= 2000:
             speed = 5.0  # chairs that carry 2000+ people an hour are detachable (fast)
         minutes = round(length_m(bottom, top) / speed / 60 + BOARDING_MINUTES, 1)
-        if p.get("duration"):  # ride time in seconds, when OpenStreetMap has it
-            minutes = round(p["duration"] / 60 + BOARDING_MINUTES, 1)
+        if seconds:  # when OpenStreetMap has the ride time
+            minutes = round(seconds / 60 + BOARDING_MINUTES, 1)
         lift_state = lift_status_from(radar, p.get("name"), bottom[2], top[2]) if radar else None
         matched["lifts from LiftRadar" if lift_state else "lifts without status"] += 1
         edges.append({"from": a, "to": b, "type": "lift", "lift_type": p.get("liftType"),

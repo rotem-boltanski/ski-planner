@@ -11,6 +11,7 @@ from functools import lru_cache
 from ski_planner.cost import edge_cost
 from ski_planner.graph import Graph, Node, load_graph
 from ski_planner.hours import CABINS, hours_for, is_ride
+from ski_planner.names import readable
 from ski_planner.paths import shortest_tree
 from ski_planner.plan import DayClock, plan_trip, run_key
 from ski_planner.profile import Discipline, Profile
@@ -42,7 +43,8 @@ class GraphNotBuiltError(RuntimeError):
 
 @lru_cache(maxsize=8)
 def _load_graph(path: str) -> Graph:
-    return load_graph(path)
+    graph = load_graph(path)
+    return Graph({i: replace(n, name=readable(n.name)) for i, n in graph.nodes.items()}, graph.edges)
 
 
 def _graph_of(area: str) -> Graph:

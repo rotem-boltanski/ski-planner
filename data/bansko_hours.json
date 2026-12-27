@@ -1,0 +1,26 @@
+{
+  "source": "Official Bansko lift hours 2026-27",
+  "url": "https://www.banskoski.com/en/page/prices",
+  "checked": "2026-12-27",
+  "remark": "The site says: gondola 08:30-17:00, Banderitsa 2 from 9:00 (last ride 16:15), Plato from 9:00 (last ride 16:00), all other ski lifts 08:45-16:15. It does not say if 17:00 and 16:15 are last rides or closing times, so the last ride is taken 15 minutes earlier there. Read with the help of AI, so compare before the trip.",
+  "other_lifts": {
+    "opens": "08:45",
+    "last_ride": "16:00"
+  },
+  "periods": [
+    {"from": "2026-12-01", "to": "2027-04-11", "lifts": [
+        {"name": "Gondola", "words": ["valog"], "opens": "08:30", "last_ride": "16:45", "kind": "cabin"},
+        {"name": "Banderitsa 2", "words": ["banderitza", "2"], "opens": "09:00", "last_ride": "16:15"},
+        {"name": "Plato", "words": ["plato"], "opens": "09:00", "last_ride": "16:00"},
+        {"name": "Banderitsa 1", "words": ["banderitza", "1"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Kolarski", "words": ["kolarski"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Mosta", "words": ["mosta"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Shiligarnik", "words": ["shiligarnik"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Todorka", "words": ["todorka"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Chalin Valog", "words": ["valog"], "opens": "08:45", "last_ride": "16:00"},
+        {"name": "Stara Kotva", "words": ["kotva"], "opens": "08:45", "last_ride": "16:00", "kind": "drag"},
+        {"name": "Vlek Chalin", "words": ["vlek"], "opens": "08:45", "last_ride": "16:00", "kind": "drag"},
+        {"name": "Panitsa", "words": ["panica"], "opens": "08:45", "last_ride": "16:00", "kind": "drag"}
+    ]}
+  ]
+}
