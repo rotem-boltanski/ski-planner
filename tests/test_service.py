@@ -200,3 +200,24 @@ def test_no_lunch_means_none(two_loops):
 def test_lunch_that_leaves_no_time_is_refused(toy):
     with pytest.raises(ValueError):
         service.plan_for(toy, minutes_per_day=90, lunch_minutes=60)
+
+
+def test_default_start_is_the_station_that_reaches_the_most(tmp_path, monkeypatch):
+    def lift(a, b):
+        return {"from": a, "to": b, "type": "lift", "lift_type": "chair_lift",
+                "difficulty": None, "minutes": 5, "status": "unknown"}
+
+    data = {
+        "nodes": [
+            {"id": "tiny", "name": "Tiny", "elevation": 900},
+            {"id": "tinytop", "name": "Tiny top", "elevation": 910},
+            {"id": "base", "name": "Base", "elevation": 1000},
+            {"id": "top", "name": "Top", "elevation": 1500},
+            {"id": "top2", "name": "Top two", "elevation": 1800},
+        ],
+        "edges": [lift("tiny", "tinytop"), lift("base", "top"), lift("top", "top2")],
+    }
+    path = tmp_path / "reach_graph.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setitem(service.AREAS, "reach", str(path))
+    assert service.starts_for("reach")["default_id"] == "base"

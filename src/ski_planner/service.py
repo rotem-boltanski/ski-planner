@@ -22,7 +22,7 @@ AREAS = {
     "bansko": "data/bansko_graph.json",
 }
 
-# Where most people stay; used as the default start (falls back to the lowest lift station).
+# Where most people stay; used as the default start (else: the station that reaches the most of the resort).
 DEFAULT_STARTS = {"avoriaz": "Plateau"}
 
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -70,10 +70,28 @@ def _lift_bottoms(graph: Graph) -> list[Node]:
     return sorted((graph.nodes[i] for i in ids), key=lambda n: (n.name, n.elevation))
 
 
-def _default_start(area: str, bottoms: list[Node]) -> Node:
+def _reach(graph: Graph, start_id: str) -> int:
+    """How many nodes can be reached from here, ignoring status and difficulty."""
+    outgoing = {}
+    for edge in graph.edges:
+        outgoing.setdefault(edge.source, []).append(edge.target)
+    seen = {start_id}
+    stack = [start_id]
+    while stack:
+        for target in outgoing.get(stack.pop(), []):
+            if target not in seen:
+                seen.add(target)
+                stack.append(target)
+    return len(seen)
+
+
+def _default_start(area: str, graph: Graph, bottoms: list[Node]) -> Node:
+    """The configured hotel area if there is one, else the station that reaches the most of the resort."""
     text = DEFAULT_STARTS.get(area, "").lower()
     matching = [n for n in bottoms if text and text in n.name.lower()]
-    return min(matching or bottoms, key=lambda n: n.elevation)
+    if matching:
+        return min(matching, key=lambda n: n.elevation)
+    return max(bottoms, key=lambda n: (_reach(graph, n.id), -n.elevation))
 
 
 def starts_for(area: str) -> dict:
@@ -82,7 +100,7 @@ def starts_for(area: str) -> dict:
     bottoms = _lift_bottoms(graph)
     if not bottoms:
         raise ValueError(f"'{area}' has no lifts")
-    default = _default_start(area, bottoms)
+    default = _default_start(area, graph, bottoms)
     return {
         "default_id": default.id,
         "starts": [{"id": n.id, "name": n.name, "elevation_m": round(n.elevation)} for n in bottoms],
@@ -209,7 +227,7 @@ def _compute_plan(
         raise ValueError(f"'{area}' has no lifts")
     by_id = {n.id: n for n in bottoms}
     if start_id is None:
-        start = _default_start(area, bottoms)
+        start = _default_start(area, graph, bottoms)
     elif start_id in by_id:
         start = by_id[start_id]
     else:
