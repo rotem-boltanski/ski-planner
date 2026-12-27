@@ -1,0 +1,8 @@
+# Only what the server needs. Profiles (data/ski.db) and keys never go into the image.
+*
+!src
+!data/*_graph.json
+!data/*_hours.json
+!data/*_runs.geojson
+!data/*_lifts.geojson
+**/__pycache__

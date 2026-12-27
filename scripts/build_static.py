@@ -683,6 +683,7 @@ PAGE = r'''<!doctype html>
       if (response.status === 204) return null;
       const data = await response.json().catch(() => ({}));
       if (response.ok) return data;
+      if (response.status === 401) { location.assign("/login"); return new Promise(() => {}); }   // the login has ended
       if (response.status === 503) throw new Error("The map of this resort has not been built on the server yet.");
       const detail = typeof data.detail === "string" ? data.detail : "";
       throw new Error(ERRORS[detail] || `Something went wrong, please try again. ${detail}`.trim());

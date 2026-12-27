@@ -10,7 +10,7 @@ different runs as possible. First **Avoriaz** (Portes du Soleil, France), then *
 
 - Profiles (level, ski or snowboard, notes) and trips (days, hours, lunch, start and end point, who is coming).
 - Remembers which runs each person has done, and prefers new ones.
-- Takes no lift after its last ride, also on the way back (timetable of Avoriaz in `data/avoriaz_hours.json`).
+- Takes no lift after its last ride, also on the way back (official hours of Avoriaz and Bansko in `data/*_hours.json`).
 - Looks at the forecast (up to 16 days ahead): stays lower in strong wind, storm or fog, and higher on a warm afternoon. The rules and their limits are our own estimates, all in `weather.py`.
 - Suggests splitting a group with different levels (a few hours, the morning, the afternoon or all day), and plans around lessons, booked tables and parties.
 - Optional: AI (Claude) finds such plans in the notes. It only suggests. Code checks the answer and the user confirms it.
@@ -32,11 +32,13 @@ Open http://127.0.0.1:8000/. The resort graphs (`data/*_graph.json`) and shapes 
 To read notes with AI, `pip install anthropic` and set `ANTHROPIC_API_KEY` in the environment of the server.
 Never commit the key.
 
+To open the app on a phone from anywhere, see [docs/hosting.md](docs/hosting.md).
+
 People, trips and history are stored in `data/ski.db`, which stays out of git.
 
 ## Data sources
 
-- Lift hours: official Avoriaz timetable 2026-27. `python scripts/check_hours.py` shows which hours every lift got
+- Lift hours: official Avoriaz timetable and Bansko price page, 2026-27. `python scripts/check_hours.py` shows which hours every lift got
 - Weather: [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), free for non-commercial use. Only the position of the resort is sent
 - Lifts and runs: OpenSkiData / OpenSkiMap, © OpenStreetMap contributors (ODbL)
 - Relief pictures: Terrain Tiles (Mapzen), with SRTM and EU-DEM data
