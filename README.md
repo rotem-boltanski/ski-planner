@@ -14,6 +14,7 @@ different runs as possible. First **Avoriaz** (Portes du Soleil, France), then *
 - Looks at the forecast (up to 16 days ahead): stays lower in strong wind, storm or fog, and higher on a warm afternoon. The rules and their limits are our own estimates, all in `weather.py`.
 - Suggests splitting a group with different levels (a few hours, the morning, the afternoon or all day), and plans around lessons, booked tables and parties.
 - Optional: AI (Claude) finds such plans in the notes. It only suggests. Code checks the answer and the user confirms it.
+- Optional: ask for a change in your own words ("start an hour later, split after lunch"). AI turns it into trip settings, code checks them, and the user confirms.
 - A phone-friendly web page with a map of every step.
 
 ## Run it

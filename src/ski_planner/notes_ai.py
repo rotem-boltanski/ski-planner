@@ -76,7 +76,13 @@ def _hide_names(text: str, codes: dict[str, str]) -> str:
     return text
 
 
-def _ask_claude(question: str) -> FoundNotes:
+def with_names(text: str, names: dict[str, str]) -> str:
+    """Put the real names back in place of the codes."""
+    return re.sub(r"\bP\d+\b", lambda m: names.get(m.group(), m.group()), text)
+
+
+def _ask_claude(question: str, instructions: str = INSTRUCTIONS, shape: type[BaseModel] = FoundNotes):
+    """Claude's answer in the given shape."""
     try:
         import anthropic
     except ImportError:
@@ -86,10 +92,10 @@ def _ask_claude(question: str) -> FoundNotes:
         response = client.beta.messages.parse(
             model=MODEL,
             max_tokens=8000,
-            system=INSTRUCTIONS,
+            system=instructions,
             messages=[{"role": "user", "content": question}],
             output_config={"effort": "low"},
-            output_format=FoundNotes,
+            output_format=shape,
             # if a safety check declines by mistake, the API tries another model in the same call
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -158,13 +164,9 @@ def read_notes(members: list[dict], settings: dict, days: list[str], stations: d
     )
     plans = [p for p in (_checked(plan, ids, days, stations, notes) for plan in found.plans[:20]) if p]
     names = {code: name for name, code in codes.items()}
-
-    def with_names(text: str) -> str:
-        return re.sub(r"\bP\d+\b", lambda m: names.get(m.group(), m.group()), text)
-
     for plan in plans:
-        plan["quote"], plan["title"] = with_names(plan["quote"]), with_names(plan["title"])
-    return {"plans": plans, "other": [with_names(text.strip())[:200] for text in found.other[:10] if text.strip()]}
+        plan["quote"], plan["title"] = with_names(plan["quote"], names), with_names(plan["title"], names)
+    return {"plans": plans, "other": [with_names(text.strip(), names)[:200] for text in found.other[:10] if text.strip()]}
 
 
 def date_name(iso: str) -> str:

@@ -138,3 +138,21 @@ def test_schedule_uses_the_trip(client, monkeypatch):
     assert client.get(url, params={"date": "2099-02-27", "days": 1}).json() == {"days": []}
     assert got["args"][5] == {dana: {"r"}, avi: set()}
     assert client.get("/groups/99/schedule", params={"date": "2099-02-27", "days": 1}).status_code == 404
+
+
+def test_asking_for_a_change_saves_nothing(client, monkeypatch):
+    trip, dana, avi = _trip(client)
+    monkeypatch.setattr(service, "starts_for", lambda area: {"default_id": "x", "starts": [{"id": "x", "name": "X"}]}, raising=False)
+    got = {}
+
+    def read(text, members, settings, days, stations, can_split):
+        got.update(text=text, days=len(days), stations=stations, can_split=can_split)
+        return {"changes": {"start_time": "10:00"}, "plans": [], "not_possible": []}
+
+    monkeypatch.setattr(members_api.ask_ai, "read_request", read)
+    answer = client.post(f"/groups/{trip['id']}/ask", json={"text": "start at 10"}).json()
+    assert answer["changes"] == {"start_time": "10:00"} and got["can_split"] and got["stations"] == {"x": "X"}
+    assert client.get("/groups").json()[0]["settings"] == trip["settings"]
+    for text in ("", "   ", "x" * 501):
+        assert client.post(f"/groups/{trip['id']}/ask", json={"text": text}).status_code == 422
+    assert client.post("/groups/999/ask", json={"text": "hi"}).status_code == 404
