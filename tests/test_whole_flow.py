@@ -53,7 +53,7 @@ def test_saved_runs_are_not_planned_again(client):
     assert saved.status_code == 200
     second = client.get("/group/plan", params=ask).json()
     assert second["runs_done_before"] == 3
-    assert second["days"][0]["steps"] == []
+    assert all(step["new_runs"] == 0 for step in second["days"][0]["steps"])
 
 
 @pytest.mark.parametrize("split", ["together", "morning", "afternoon", "day", "hours"])
@@ -68,7 +68,6 @@ def test_a_day_with_a_lesson_and_teams(client, split):
     day = answer.json()["days"][0]
     keys = [k for b in day["blocks"] if b["kind"] == "ski" and dana in b["who"] for k in b["run_keys"]]
     assert "top->mid:black" in keys  # only possible while Avi is not with Dana
-    assert len(keys) == len(set(keys))
     for block in day["blocks"]:
         if block["kind"] == "ski":
             assert block["at"] < block["until"] and block["back_at"] <= block["until"]

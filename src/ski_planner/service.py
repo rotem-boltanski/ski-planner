@@ -24,7 +24,7 @@ AREAS = {
 }
 
 # Where most people stay; used as the default start (else: the station that reaches the most of the resort).
-DEFAULT_STARTS = {"avoriaz": "Plateau"}
+DEFAULT_STARTS = {"avoriaz": "Plateau", "bansko": "Bansko-Chalin"}
 
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # node ids look like n_6.7784_46.1872 (longitude, latitude)
@@ -67,11 +67,11 @@ def _lift_bottoms(graph: Graph) -> list[Node]:
     return sorted((graph.nodes[i] for i in ids), key=lambda n: (n.name, n.elevation))
 
 
-def _reach(graph: Graph, start_id: str) -> int:
-    """How many nodes can be reached from here, ignoring status and difficulty."""
+def _reach(pairs, start_id: str) -> set[str]:
+    """The nodes that can be reached from here, for (from, to) pairs. Ignores status and difficulty."""
     outgoing = {}
-    for edge in graph.edges:
-        outgoing.setdefault(edge.source, []).append(edge.target)
+    for source, target in pairs:
+        outgoing.setdefault(source, []).append(target)
     seen = {start_id}
     stack = [start_id]
     while stack:
@@ -79,7 +79,7 @@ def _reach(graph: Graph, start_id: str) -> int:
             if target not in seen:
                 seen.add(target)
                 stack.append(target)
-    return len(seen)
+    return seen
 
 
 def _default_start(area: str, graph: Graph, bottoms: list[Node]) -> Node:
@@ -88,7 +88,14 @@ def _default_start(area: str, graph: Graph, bottoms: list[Node]) -> Node:
     matching = [n for n in bottoms if text and text in n.name.lower()]
     if matching:
         return min(matching, key=lambda n: n.elevation)
-    return max(bottoms, key=lambda n: (_reach(graph, n.id), -n.elevation))
+    there = [(e.source, e.target) for e in graph.edges]
+    back = [(target, source) for source, target in there]
+
+    def usefulness(node):
+        reached = _reach(there, node.id)
+        return len(reached & _reach(back, node.id)), len(reached), -node.elevation  # a day must also end here
+
+    return max(bottoms, key=usefulness)
 
 
 def starts_for(area: str) -> dict:
@@ -263,10 +270,11 @@ def _compute_plan(
 
     # the history holds texts, the planner compares keys
     seen = frozenset(run_key(e) for e in graph.edges if e.type == "run" and _key_text(run_key(e)) in seen)
+    skied = set(seen)  # grows with every step, to count what is new
     dates = [first_day + timedelta(days=n) if first_day else None for n in range(days)]
     hours = [hours_for(AREAS[area], graph.edges, lambda e: _ride_name(graph, e, area), day) for day in dates]
     clocks = [DayClock(start_minutes, h, lunch_start, lunch_minutes) for h in hours]
-    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen, clocks=clocks)
+    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen, clocks=clocks, keep_skiing=True)
     result_days = []
     for number, plan in enumerate(plans, start=1):
         covered = sum(run_minutes[k] for k in plan.seen if k in run_minutes)
@@ -274,6 +282,8 @@ def _compute_plan(
         steps = []
         lunch = None
         for step in plan.steps:
+            new_pieces = [e for e in step.edges if e.type == "run" and run_key(e) not in skied]
+            skied.update(run_key(e) for e in new_pieces)
             # lunch goes between two steps, once the clock has reached lunch time
             if lunch is None and lunch_minutes and steps and clock >= lunch_start:
                 lunch = {
@@ -293,7 +303,7 @@ def _compute_plan(
                     },
                     "ski_minutes": round(step.ski_minutes, 1),
                     "dead_minutes": round(step.dead_minutes, 1),
-                    "new_runs": step.new_runs,
+                    "new_runs": len({shape_of(e, AREAS[area]).get("name") or run_key(e) for e in new_pieces}),
                     "segments": _segments(step.edges, area),
                 }
             )

@@ -10,6 +10,8 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
+from ski_planner.junctions import cut_runs
+
 DIFFICULTY_TO_COLOR = {
     "novice": "green",
     "easy": "blue",
@@ -70,8 +72,10 @@ def load_shapes(graph_path: str) -> dict:
     graph_file = Path(graph_path)
     area = graph_file.name.removesuffix("_graph.json")
     shapes = {}
-    for kind in ("lift", "run"):
-        for feature in _features(graph_file.with_name(f"{area}_{kind}s.geojson")):
+    lifts, runs = (_features(graph_file.with_name(f"{area}_{kind}s.geojson")) for kind in ("lift", "run"))
+    # the pieces of runs that meet others half-way, and the whole runs for graphs built before runs were cut
+    for kind, features in (("lift", lifts), ("run", cut_runs(runs, lifts)), ("run", runs)):
+        for feature in features:
             geometry, properties = feature["geometry"], feature["properties"]
             if geometry["type"] != "LineString" or len(geometry["coordinates"]) < 2:
                 continue

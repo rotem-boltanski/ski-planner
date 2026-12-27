@@ -27,5 +27,5 @@ def test_runs_that_were_skied_are_not_planned_again(tmp_path, monkeypatch):
     assert keys
 
     second = service.plan_for("hist", days=1, minutes_per_day=240, seen=frozenset(keys))
-    assert second["days"][0]["steps"] == []
-    assert second["days"][0]["run_keys"] == []
+    steps = second["days"][0]["steps"]
+    assert steps and all(s["new_runs"] == 0 for s in steps)  # nothing new is left, so ski the known run again

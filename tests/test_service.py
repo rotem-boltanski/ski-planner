@@ -34,8 +34,8 @@ def test_planning_mode_assumes_everything_is_open(toy):
     assert result["mode"] == "planning"
     assert "assumed open" in result["note"]
     day = result["days"][0]
-    assert len(day["steps"]) == 1
-    assert day["ski_minutes"] == 4.0
+    assert [step["new_runs"] for step in day["steps"]] == [1, 0, 0, 0, 0, 0]
+    assert day["ski_minutes"] == 24.0
     assert day["covered_percent"] == 100
     assert day["home_minutes"] == 0.0
     assert result["start"]["name"] == "Base"
@@ -95,7 +95,8 @@ def test_dates_and_clock_times_are_returned(toy):
     assert second["date"] == "2099-02-28"
     assert first["starts_at"] == "09:00"
     assert first["steps"][0]["at"] == "09:00"
-    assert first["back_at"] == "09:09"
+    assert first["steps"][1]["at"] == "09:09"
+    assert first["back_at"] <= "10:00"
     assert result["end"]["name"] == "Base"
 
 
@@ -186,10 +187,10 @@ def test_lunch_goes_between_steps_and_shifts_the_clock(two_loops):
         two_loops, days=1, minutes_per_day=120, lunch_minutes=60, lunch_time="09:05"
     )
     day = result["days"][0]
-    assert len(day["steps"]) == 2
+    assert day["steps"][1]["new_runs"] == 1
     assert day["lunch"] == {"at": "09:09", "minutes": 60, "after_step": 0, "place": "Base"}
     assert day["steps"][1]["at"] == "10:09"
-    assert day["back_at"] == "10:18"
+    assert day["steps"][2]["at"] == "10:18" and day["steps"][2]["new_runs"] == 0
 
 
 def test_no_lunch_means_none(two_loops):
@@ -221,3 +222,16 @@ def test_default_start_is_the_station_that_reaches_the_most(tmp_path, monkeypatc
     path.write_text(json.dumps(data))
     monkeypatch.setitem(service.AREAS, "reach", str(path))
     assert service.starts_for("reach")["default_id"] == "base"
+
+
+def test_default_start_must_be_a_place_we_can_come_back_to(tmp_path, monkeypatch):
+    def edge(a, b, kind):
+        return {"from": a, "to": b, "type": kind, "lift_type": "chair_lift" if kind == "lift" else None,
+                "difficulty": None if kind == "lift" else "blue", "minutes": 5, "status": "unknown"}
+
+    nodes = [{"id": i, "name": i, "elevation": e} for i, e in (("summit", 2100), ("top", 2000), ("base", 1000))]
+    path = tmp_path / "oneway_graph.json"  # "summit" reaches everything, but nothing leads back to it
+    path.write_text(json.dumps({"nodes": nodes, "edges": [
+        edge("summit", "top", "lift"), edge("top", "base", "run"), edge("base", "top", "lift")]}))
+    monkeypatch.setitem(service.AREAS, "oneway", str(path))
+    assert service.starts_for("oneway")["default_id"] == "base"

@@ -129,3 +129,13 @@ def test_a_day_can_end_somewhere_else():
     plans = plan_trip(graph, PROFILE, "a", 1, 20, end="c")
     assert plans[0].steps != ()
     assert plans[0].home_minutes == 0.0
+
+
+def test_keep_skiing_fills_the_day_with_known_runs():
+    everything = frozenset(run_key(e) for e in GRAPH.edges if e.type == "run")
+    assert plan_day(GRAPH, PROFILE, "base", 100, seen=everything).steps == ()
+    plan = plan_day(GRAPH, PROFILE, "base", 100, seen=everything, keep_skiing=True)
+    assert plan.ski_minutes > 0 and all(step.new_runs == 0 for step in plan.steps)
+    assert plan.ski_minutes + plan.dead_minutes <= 100
+    first = plan_day(GRAPH, PROFILE, "base", 100, keep_skiing=True)
+    assert first.steps[0].new_runs > 0  # new runs still come first

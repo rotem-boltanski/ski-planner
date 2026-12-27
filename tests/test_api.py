@@ -36,7 +36,7 @@ def test_plan_returns_the_days(toy):
     response = client.get("/plan", params={"area": "toy", "days": 1, "minutes_per_day": 60})
     assert response.status_code == 200
     body = response.json()
-    assert body["days"][0]["ski_minutes"] == 4.0
+    assert body["days"][0]["ski_minutes"] == 24.0  # one new run, then the same one again
     assert body["note"]
 
 

@@ -1531,7 +1531,7 @@ PAGE = r'''<!doctype html>
           el("span", "", el("span", "time", step.at), ...lines,
             el("span", "move ski", icon("ski"), el("strong", "", "Ski to"), " ", bdi(step.ends_at.name), " ", el("em", "", `${step.ends_at.elevation_m}\u00a0m`)),
             el("span", "move muted", [`${Math.round(step.ski_minutes)} min skiing`,
-              step.new_runs ? (step.new_runs === 1 ? "1 new run" : `${step.new_runs} new runs`) : ""].filter(Boolean).join(" · "))));
+              step.new_runs ? (step.new_runs === 1 ? "1 new run" : `${step.new_runs} new runs`) : "runs you know"].filter(Boolean).join(" · "))));
         stepButtons.push(row);
         list.append(el("li", "", row));
         if (day.lunch && day.lunch.after_step === index) {
