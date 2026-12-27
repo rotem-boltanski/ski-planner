@@ -1342,7 +1342,7 @@ PAGE = r'''<!doctype html>
 
     // ---------- a plan with fixed plans or teams: every person has their own day ----------
     const OPEN_WARNING = () => el("p", "notice",
-      el("strong", "", "This plan assumes everything is open. "), "On the day, always check with the resort which lifts and runs are open. Times are estimates and do not include queues or lift opening hours.");
+      el("strong", "", "This plan assumes everything is open. "), "On the day, always check with the resort which lifts and runs are open. Times are estimates and do not include queues.");
 
     function drawSchedule(plan, network) {
       const heading = el("h2", "", "Your plan");
@@ -1406,7 +1406,8 @@ PAGE = r'''<!doctype html>
         done.push(block);
       }
       const ends = skiing.length ? skiing : day.blocks.filter((b) => b.kind === "ski");
-      return { steps, extras, done, ski_minutes: ski, dead_minutes: dead, back_at: back || "–", lunch: null,
+      const hours = skiing.map((b) => b.hours).filter(Boolean);
+      return { steps, extras, done, hours: hours.length ? { ...hours[0], guessed: [...new Set(hours.flatMap((h) => h.guessed))] } : null, ski_minutes: ski, dead_minutes: dead, back_at: back || "–", lunch: null,
         start: ends.length ? ends[0].start : {}, end: ends.length ? ends[ends.length - 1].end : {} };
     }
 
@@ -1444,7 +1445,7 @@ PAGE = r'''<!doctype html>
         bar,
         plan.runs_done_before ? el("p", "muted", `Includes ${plan.runs_done_before} runs that everyone has already done.`) : null);
       const warning = plan.mode === "planning" ? el("p", "notice",
-        el("strong", "", "This plan assumes everything is open. "), "On the day, always check with the resort which lifts and runs are open. Times are estimates and do not include queues or lift opening hours.") : null;
+        el("strong", "", "This plan assumes everything is open. "), "On the day, always check with the resort which lifts and runs are open. Times are estimates and do not include queues.") : null;
       const tabs = el("div", "days");
       tabs.setAttribute("role", "group");
       tabs.setAttribute("aria-label", "Choose a day");
@@ -1459,6 +1460,18 @@ PAGE = r'''<!doctype html>
       choose(0);
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({ block: "start" });
+    }
+
+    // Where the lift hours of a day come from, and which of them we had to guess
+    function hoursNote(hours) {
+      if (!hours) return el("p", "muted", "We have no lift hours for this resort. Check when the last lifts run, above all on your way back.");
+      const link = el("a", "", hours.source);
+      link.href = hours.url; link.target = "_blank"; link.rel = "noopener";
+      const names = hours.guessed.flatMap((name, i) => [i ? ", " : "", bdi(name)]);
+      return el("p", "muted", "The plan takes no lift after its last ride. Hours: ", link, `, checked on ${dateText(hours.checked, { day: "numeric", month: "long", year: "numeric" })}. `,
+        hours.covers_day ? "" : "It does not cover this date, so these hours are a guess. ",
+        ...(names.length ? ["Not in the timetable, so we used careful hours: ", ...names, ". "] : []),
+        "Wind or snow can close lifts earlier.");
     }
 
     function drawDay(plan, day, network) {
@@ -1532,7 +1545,7 @@ PAGE = r'''<!doctype html>
       if (mapCard) mapCard.setAttribute("aria-label", "Map of the day");
       choose(0);
 
-      const parts = [numbers, el("div", "day-grid", mapCard, el("section", "card", el("h3", "", "Schedule"), list))];
+      const parts = [numbers, el("div", "day-grid", mapCard, el("section", "card", el("h3", "", "Schedule"), list, hoursNote(day.hours)))];
       const finished = day.done || (day.run_keys && day.run_keys.length ? [{ who: plan.group.map((m) => m.id), run_keys: day.run_keys }] : []);
       if (finished.some((block) => block.run_keys.length)) {
         const done = button("secondary full", () => {}, "We finished this day");

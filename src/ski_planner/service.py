@@ -10,8 +10,9 @@ from functools import lru_cache
 
 from ski_planner.cost import edge_cost
 from ski_planner.graph import Graph, Node, load_graph
+from ski_planner.hours import CABINS, hours_for, is_ride
 from ski_planner.paths import shortest_tree
-from ski_planner.plan import plan_trip, run_key
+from ski_planner.plan import DayClock, plan_trip, run_key
 from ski_planner.profile import Discipline, Profile
 from ski_planner.shapes import relief_for, shape_of
 from ski_planner.status import PLANNING_NOTE, edge_for_day
@@ -28,10 +29,6 @@ DEFAULT_STARTS = {"avoriaz": "Plateau"}
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # node ids look like n_6.7784_46.1872 (longitude, latitude)
 POSITION_PATTERN = re.compile(r"^n_(-?\d+(?:\.\d+)?)_(-?\d+(?:\.\d+)?)$")
-
-
-# Lifts with closed cabins also carry people down. Chairs and drag lifts are not counted on for that.
-CABIN_LIFTS = {"gondola", "cable_car", "funicular"}
 
 
 class UnknownAreaError(ValueError):
@@ -57,12 +54,12 @@ def _graph_of(area: str) -> Graph:
 
 
 def rides_down(edges) -> list:
-    """The same cabin lifts in the other direction.
+    """The same cabin lifts in the other direction. Chairs and drag lifts are not counted on for that.
 
     They are "walk" edges (dead time, not a new lift to ski from) that keep their lift type and status.
     """
     return [replace(e, source=e.target, target=e.source, type="walk")
-            for e in edges if e.type == "lift" and e.lift_type in CABIN_LIFTS]
+            for e in edges if e.type == "lift" and e.lift_type in CABINS]
 
 
 def _lift_bottoms(graph: Graph) -> list[Node]:
@@ -140,6 +137,20 @@ def _lift_info(graph: Graph, lift) -> dict:
         "to_m": round(top.elevation),
         "minutes": round(lift.minutes, 1),
     }
+
+
+def _ride_name(graph: Graph, edge, area: str) -> str:
+    """The name of a lift: its own if we know it, else the name of its bottom station."""
+    bottom = edge.source if edge.type == "lift" else edge.target
+    return shape_of(edge, AREAS[area]).get("name") or graph.nodes[bottom].name
+
+
+def _hours_info(graph: Graph, plan, hours, area: str) -> dict | None:
+    """Where the lift hours of this day come from, or None if we do not know any."""
+    if hours.source is None:
+        return None
+    used = {_ride_name(graph, e, area) for step in plan.steps for e in step.edges if is_ride(e)}
+    return {**hours.source, "guessed": sorted(used & set(hours.guessed))}
 
 
 def _position(node_id: str):
@@ -252,7 +263,10 @@ def _compute_plan(
 
     # the history holds texts, the planner compares keys
     seen = frozenset(run_key(e) for e in graph.edges if e.type == "run" and _key_text(run_key(e)) in seen)
-    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen)
+    dates = [first_day + timedelta(days=n) if first_day else None for n in range(days)]
+    hours = [hours_for(AREAS[area], graph.edges, lambda e: _ride_name(graph, e, area), day) for day in dates]
+    clocks = [DayClock(start_minutes, h, lunch_start, lunch_minutes) for h in hours]
+    plans = plan_trip(graph, profile, start.id, days, ski_budget, end=end.id, seen=seen, clocks=clocks)
     result_days = []
     for number, plan in enumerate(plans, start=1):
         covered = sum(run_minutes[k] for k in plan.seen if k in run_minutes)
@@ -298,6 +312,7 @@ def _compute_plan(
                 "steps": steps,
                 "lunch": lunch,
                 "run_keys": _run_keys(plan),
+                "hours": _hours_info(graph, plan, hours[number - 1], area),
             }
         )
 

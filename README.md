@@ -3,13 +3,14 @@
 A ski day planner: given who is skiing, their levels and the days of the trip, it builds a plan that covers as many
 different runs as possible. First **Avoriaz** (Portes du Soleil, France), then **Bansko** (Bulgaria).
 
-> Work in progress. A plan assumes that every lift and run is open, and does not know opening hours, queues or weather yet.
+> Work in progress. A plan assumes that every lift and run is open, and does not know queues or weather yet.
 > Always check with the resort and follow the signs on the mountain.
 
 ## What it does
 
 - Profiles (level, ski or snowboard, notes) and trips (days, hours, lunch, start and end point, who is coming).
 - Remembers which runs each person has done, and prefers new ones.
+- Takes no lift after its last ride, also on the way back (timetable of Avoriaz in `data/avoriaz_hours.json`).
 - Suggests splitting a group with different levels (a few hours, the morning, the afternoon or all day), and plans around lessons, booked tables and parties.
 - Optional: AI (Claude) finds such plans in the notes. It only suggests. Code checks the answer and the user confirms it.
 - A phone-friendly web page with a map of every step.
@@ -34,6 +35,7 @@ People, trips and history are stored in `data/ski.db`, which stays out of git.
 
 ## Data sources
 
+- Lift hours: official Avoriaz timetable 2026-27. `python scripts/check_hours.py` shows which hours every lift got
 - Lifts and runs: OpenSkiData / OpenSkiMap, © OpenStreetMap contributors (ODbL)
 - Relief pictures: Terrain Tiles (Mapzen), with SRTM and EU-DEM data
 - LiftRadar (CC BY 4.0): used only by comparison scripts

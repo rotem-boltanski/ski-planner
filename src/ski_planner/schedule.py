@@ -250,7 +250,7 @@ class _Trip:
         for person in people:
             self.done[person].update(skied["run_keys"])
         details = {k: skied[k] for k in (
-            "back_at", "ski_minutes", "dead_minutes", "new_ski_minutes", "home_minutes", "steps", "lunch", "run_keys")}
+            "back_at", "ski_minutes", "dead_minutes", "new_ski_minutes", "home_minutes", "steps", "lunch", "run_keys", "hours")}
         return [{**base, "kind": "ski", "level": level, "start": plan["start"], "end": plan["end"], **details}]
 
     def fixed_block(self, item: dict) -> dict:

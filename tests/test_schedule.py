@@ -19,7 +19,7 @@ def planner(monkeypatch):
         calls.append(k)
         key = f"run{len(calls)}"
         day = {"back_at": k["end_time"], "ski_minutes": 30, "dead_minutes": 30, "new_ski_minutes": 30,
-               "home_minutes": 0, "steps": [], "lunch": None, "run_keys": [key]}
+               "home_minutes": 0, "steps": [], "lunch": None, "run_keys": [key], "hours": None}
         return {"start": {"id": k["start_id"]}, "end": {"id": k["end_id"]}, "days": [day]}
 
     stations = [{"id": i, "name": i.title()} for i in ("home", "school", "hut")]
